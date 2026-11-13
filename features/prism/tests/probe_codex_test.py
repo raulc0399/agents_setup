@@ -2,6 +2,7 @@
 
 import json
 import asyncio
+import io
 from pathlib import Path
 import subprocess
 import tempfile
@@ -101,6 +102,34 @@ class CallerIdentityTests(unittest.IsolatedAsyncioTestCase):
             report = {"checks": {}}
             await probe.inspect_mcp(rpc, "thread", report, "caller")
             self.assertEqual(report["checks"]["caller"]["status"], "pass")
+
+
+class AppEnvironmentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_both_exact_forwarded_values_are_required(self):
+        expected = probe.app_environment_fingerprints({"PRISM_APP_FILE": "/tmp/pairing.json", "PRISM_APP_HOST": "probe.invalid"})
+        for observed, passed in [(expected, True), ({}, False), (None, False),
+                                 ({"PRISM_APP_FILE": expected["PRISM_APP_FILE"]}, False),
+                                 ({"PRISM_APP_HOST": expected["PRISM_APP_HOST"]}, False),
+                                 ({**expected, "PRISM_APP_FILE": "wrong"}, False),
+                                 ({**expected, "PRISM_APP_HOST": "wrong"}, False)]:
+            with self.subTest(observed=observed):
+                observation = {"identity": {"threadId": "thread"}, "meta_keys": ["threadId"],
+                               "bootstrap_present": True, "app_environment": observed}
+                rpc = SimpleNamespace(call=AsyncMock(return_value={"content": [{"text": json.dumps(observation)}]}))
+                report = {"checks": {}}
+                await probe.inspect_mcp(rpc, "thread", report, "plugin", "plugin_probe", expected)
+                self.assertEqual(report["checks"]["plugin_app_environment"]["status"], "pass" if passed else "fail")
+
+    def test_mcp_reports_only_app_value_fingerprints(self):
+        environment = {"PRISM_APP_FILE": "abc", "PRISM_APP_HOST": "abc", "UNRELATED_SECRET": "private"}
+        request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {}}
+        output = io.StringIO()
+        with patch.dict(probe.os.environ, environment, clear=True), patch.object(probe.sys, "stdin", io.StringIO(json.dumps(request) + "\n")), patch.object(probe.sys, "stdout", output):
+            probe.serve_mcp()
+        observed = json.loads(json.loads(output.getvalue())["result"]["content"][0]["text"])
+        digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        self.assertEqual(observed["app_environment"], {"PRISM_APP_FILE": digest, "PRISM_APP_HOST": digest})
+        self.assertNotIn("private", output.getvalue())
 
 
 class ProcessIdentityTests(unittest.TestCase):

@@ -316,3 +316,20 @@ two accessors that only that observer used. The desktop app shows the workspace
 instead of the pane. `tests/attachment.rs` covers lazy attachment, reuse, bridge
 restart after a crash, foreign-thread refusal, pruning of retired runtimes and
 retirement when the MCP process exits.
+
+### Desktop app environment forwarding (2026-11-13)
+
+The no-model probe passed on Codex 0.167.0 with fresh `PRISM_APP_FILE` and
+`PRISM_APP_HOST` values in its isolated app-server environment. The installed probe
+plugin reads its forwarded variable names from `plugins/codex/.mcp.json`; its MCP
+child and the configured MCP children of both threads returned matching SHA-256
+fingerprints. No override value or pairing token is returned. Native caller and
+process ownership checks still apply. The two added regression tests reject
+missing or mismatched overrides and verify the MCP observation redacts values;
+all 23 Python probe tests passed.
+
+The live conversation initially had neither override set, which uses the bridge's
+defaults and does not itself prove forwarding. Its mounted pairing file and the
+live app's protocol-3 proof were verified separately; see `docs/validation.md`.
+These checks do not establish automatic Ask/Explain delivery or replace the real
+Codex/app loop.

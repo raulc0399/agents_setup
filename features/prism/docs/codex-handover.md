@@ -82,7 +82,7 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
   pane is resizable, the app remembers ended and last-seen sessions across its restarts.
   Nothing Codex-specific.
 
-## Open for the Codex agent
+## Codex checklist
 
 1. `CodexAdapter` (`src/adapters/codex.rs`, about 1,000 lines, 13 tests) is unused by the
    bridge; only `connect_unix` is still called (`src/bridge.rs`). Delete it (move
@@ -90,12 +90,15 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
 2. `AgentKind::label()` in `prism-core/src/model.rs` is unused.
 3. No Codex tool exposes the bridge's `status` operation (`{"method":"status"}`; see
    `src/applink.rs`), so Codex has no equivalent of Claude's `/prism`.
-4. Confirm that Codex passes `PRISM_APP_FILE` and `PRISM_APP_HOST` through `env_vars` into
-   the MCP process.
-5. Gate 1.3, Codex half: in the `d_codex` container, `cat ~/.codex/prism/app.json` must
-   show the file the app wrote on the host (mode 0600).
+4. **Closed (2026-11-13):** the native no-model probe verified exact forwarding of fresh
+   `PRISM_APP_FILE` and `PRISM_APP_HOST` values into the installed plugin's MCP process,
+   using `env_vars` read from `plugins/codex/.mcp.json`; both configured-thread MCP
+   processes passed too. See `docs/validation.md`.
+5. **Closed (2026-11-13):** Gate 1.3, Codex half: `~/.codex/prism/app.json` is readable
+   through the host's mounted Codex directory with mode 0600. The live app at
+   `host.docker.internal:7717` proved the same token with protocol 3; no token was printed.
 6. The real Codex loop against the app: publish, ask from the app, drop, undo, close and
-   reopen a document.
+   reopen a document, bookmark.
 7. Ask without a typed question: for Claude the mod puts the reference into the prompt box
    and the user types there. Codex gets shared questions only through `prism_questions`
    (`src/adapters/codex.rs` never fills a prompt). Decide how a reference-only ask reaches
@@ -104,7 +107,9 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
    prompt.
 8. Restart Codex after installing the new binary so it loads the new tool schema
    (`prism_action` close/reopen/bookmark/unbookmark, `prism_publish` `lanes`) and skill
-   text.
+   text. The release binary was built and installed to `~/.local/bin/prism` on
+   2026-11-13. `codex plugin add prism@prism-local --json` refreshed the stale cached
+   plugin; its `.mcp.json` and skill now match the repository. Restart is still pending.
 9. Explain (`intent: "explain"` on a shared question; the app shows the explanation the
    agent records with `prism_answer`) needs the Codex-side delivery of shared questions
    from point 7: until then the Codex user has to ask Codex to retrieve it.

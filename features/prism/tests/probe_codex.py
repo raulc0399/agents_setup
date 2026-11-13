@@ -8,6 +8,7 @@ inspect_caller approval once; the simulated Prism client never answers approvals
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ import uuid
 RPC_TIMEOUT = 20
 TURN_TIMEOUT = 120
 IDENTITY_ENV = ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "TMUX_PANE", "TMUX")
+APP_LINK_ENV = ("PRISM_APP_FILE", "PRISM_APP_HOST")
 IDENTITY_KEYS = ("threadId", "sessionId", "turnId", "windowId")
 TURN_IDENTITY_KEYS = ("thread_id", "session_id", "turn_id")
 MAX_PROCESS_ANCESTORS = 32
@@ -88,6 +90,11 @@ def mcp_process_owned(observed, native_pid, native_birth):
             and observed.get("parent_start_time") == native_birth == parent["start_time"])
 
 
+def app_environment_fingerprints(environment):
+    return {key: hashlib.sha256(environment[key].encode()).hexdigest()
+            for key in APP_LINK_ENV if key in environment}
+
+
 def serve_mcp():
     for line in sys.stdin:
         request = json.loads(line)
@@ -107,6 +114,7 @@ def serve_mcp():
                            "identity": identity_fields(meta),
                            "environment": {key: os.environ[key] for key in IDENTITY_ENV if key in os.environ},
                            "bootstrap_present": bool(os.environ.get("PRISM_PROBE_BOOTSTRAP")),
+                           "app_environment": app_environment_fingerprints(os.environ),
                            "pid": os.getpid(), "parent_pid": os.getppid(),
                            "start_time": (process_identity(os.getpid()) or {}).get("start_time"),
                            "parent_start_time": (process_identity(os.getppid()) or {}).get("start_time")}
@@ -172,11 +180,15 @@ async def connect(path, name):
     return rpc, initialized
 
 
-async def inspect_mcp(rpc, thread_id, report, name, server="prism_probe"):
+async def inspect_mcp(rpc, thread_id, report, name, server="prism_probe", expected_app_environment=None):
     result = await rpc.call("mcpServer/tool/call", {"threadId": thread_id, "server": server, "tool": "inspect_caller", "arguments": {}})
     observed = json.loads(result["content"][0]["text"])
     check(report, name, exact_caller(observed, thread_id), observed)
     check(report, "mcp_server_bootstrap_environment", observed["bootstrap_present"], "Explicit env_vars forwards server bootstrap environment; secret value never emitted.")
+    if expected_app_environment is not None:
+        check(report, name + "_app_environment",
+              observed.get("app_environment") == expected_app_environment,
+              "Both PRISM_APP_FILE and PRISM_APP_HOST must match the fresh parent values; only fingerprints are returned.")
     return observed
 
 
@@ -401,7 +413,9 @@ def install_probe_plugin(args, directory, env, report):
     (plugin / "hooks").mkdir()
     manifest = {"name": "prism-probe", "version": "0.1.0", "description": "Native integration contract probe", "hooks": "./hooks/hooks.json", "mcpServers": "./.mcp.json"}
     (plugin / ".codex-plugin/plugin.json").write_text(json.dumps(manifest))
-    plugin_mcp = {"mcpServers": {"plugin_probe": {"command": sys.executable, "args": [str(Path(__file__).resolve()), "--mcp-server"], "env_vars": ["PRISM_PROBE_BOOTSTRAP"]}}}
+    shipped_mcp = json.loads((Path(__file__).resolve().parents[1] / "plugins/codex/.mcp.json").read_text())
+    forwarded = shipped_mcp["mcpServers"]["prism"]["env_vars"]
+    plugin_mcp = {"mcpServers": {"plugin_probe": {"command": sys.executable, "args": [str(Path(__file__).resolve()), "--mcp-server"], "env_vars": ["PRISM_PROBE_BOOTSTRAP", *forwarded]}}}
     (plugin / ".mcp.json").write_text(json.dumps(plugin_mcp))
     marker = directory / "hook-observed"
     hook_script = plugin / "hooks/session_start.py"
@@ -451,6 +465,9 @@ async def run_native(args, directory, report):
     env = dict(os.environ)
     env["CODEX_HOME"] = str(home)
     env["PRISM_PROBE_BOOTSTRAP"] = uuid.uuid4().hex
+    env["PRISM_APP_FILE"] = str(directory / (uuid.uuid4().hex + "-app.json"))
+    env["PRISM_APP_HOST"] = uuid.uuid4().hex + ".invalid"
+    expected_app_environment = app_environment_fingerprints(env)
     for key in IDENTITY_ENV:
         env.pop(key, None)
     if args.auth_file:
@@ -458,7 +475,7 @@ async def run_native(args, directory, report):
         (home / "auth.json").chmod(0o600)
     config = '\n'.join(['[mcp_servers.prism_probe]', f'command = {json.dumps(sys.executable)}',
                         f'args = [{json.dumps(str(Path(__file__).resolve()))}, "--mcp-server"]',
-                        'env_vars = ["PRISM_PROBE_BOOTSTRAP"]',
+                        'env_vars = ' + json.dumps(["PRISM_PROBE_BOOTSTRAP", *APP_LINK_ENV]),
                         'startup_timeout_sec = 10', 'tool_timeout_sec = 10'])
     (home / "config.toml").write_text(config + '\n')
     marker = install_probe_plugin(args, directory, env, report)
@@ -491,14 +508,14 @@ async def run_native(args, directory, report):
             created = await first.call("thread/start", {"cwd": str(directory), "sandbox": "read-only", "approvalPolicy": "on-request", "model": args.model})
             thread = created["thread"]
             report["checks"]["native_plugin_hooks"] = {"status": "pass" if marker.exists() else "untestable", "evidence": "Hook ran" if marker.exists() else "Installed hook did not run without trust; no trust bypass used."}
-            first_mcp = await inspect_mcp(first, thread["id"], report, "mcp_exact_caller_first")
+            first_mcp = await inspect_mcp(first, thread["id"], report, "mcp_exact_caller_first", expected_app_environment=expected_app_environment)
             check(report, "mcp_process_ownership_first", server_owned and mcp_process_owned(first_mcp, native_pid, native_birth),
                   "Native MCP PID and birth identity must have the verified app-server as parent.")
             servers = await first.call("mcpServerStatus/list", {})
             report["plugin_mcp_names"] = [server["name"] for server in servers["data"] if "plugin_probe" in server["name"]]
             check(report, "native_plugin_mcp_discovery", "plugin_probe" in report["plugin_mcp_names"], report["plugin_mcp_names"])
             if "plugin_probe" in report["plugin_mcp_names"]:
-                plugin_mcp = await inspect_mcp(first, thread["id"], report, "native_plugin_mcp_caller", "plugin_probe")
+                plugin_mcp = await inspect_mcp(first, thread["id"], report, "native_plugin_mcp_caller", "plugin_probe", expected_app_environment)
                 check(report, "native_plugin_mcp_process_ownership", server_owned and mcp_process_owned(plugin_mcp, native_pid, native_birth),
                       "Plugin MCP must belong to the verified app-server process.")
             try:
@@ -508,7 +525,7 @@ async def run_native(args, directory, report):
                 expected_error = "thread/resume: -32600: no rollout found for thread id " + thread["id"]
                 check(report, "empty_thread_resume", str(error) == expected_error, {"supported": False, "error": str(error)})
             other = await second.call("thread/start", {"cwd": str(directory), "sandbox": "read-only", "approvalPolicy": "on-request", "model": args.model})
-            second_mcp = await inspect_mcp(second, other["thread"]["id"], report, "mcp_exact_caller_second_thread")
+            second_mcp = await inspect_mcp(second, other["thread"]["id"], report, "mcp_exact_caller_second_thread", expected_app_environment=expected_app_environment)
             check(report, "mcp_process_ownership_second", server_owned and mcp_process_owned(second_mcp, native_pid, native_birth),
                   "Second-thread MCP PID and birth identity must belong to the same verified server.")
             try:

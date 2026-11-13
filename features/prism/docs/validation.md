@@ -23,6 +23,33 @@ tests**, formatting, Clippy with warnings denied and the release build passed
 after the independent review fixes. The host's development toolchain is wiped on
 container restart; reinstall it per `docs/development-setup.md` first.
 
+## Codex desktop pairing and environment (2026-11-13)
+
+Handover points 5 and 4 passed in the Codex container on branch `prism-app`, with
+Codex CLI/app-server 0.167.0 and app protocol 3.
+
+| Check | Observed result |
+| --- | --- |
+| Host pairing mount | `/proc/self/mountinfo` maps host `/rc/.codex` to `/home/node/.codex`; `~/.codex/prism/app.json` is readable JSON with fields `port` and `token`, mode 0600. |
+| Live host app | A WebSocket `hello` with a fresh nonce to `host.docker.internal:7717` received protocol-3 `welcome`; its HMAC-SHA256 proof matched the mounted token. The check closed before session authentication and created no tab or content. No token was printed. |
+| Native environment forwarding | `tests/probe_codex.py` installed its probe plugin in a disposable Codex home, using the shipped `.mcp.json` `env_vars`. Both fresh override values matched in the plugin MCP child and both configured-thread MCP children; only fingerprints were returned. Exact native caller and process ownership checks passed. |
+| Existing conversation environment | Both overrides were unset in the running Prism MCP process; the default pairing path and host apply. This absence was not counted as forwarding evidence. |
+| Installation | `CARGO_BUILD_JOBS=2 cargo build --locked --release` passed; `install -m 755 target/release/prism ~/.local/bin/prism` installed an identical binary. The pinned Rust 1.99.1 and system GCC/archiver worked without the older Zig fallback. |
+| Plugin refresh | The cached skill still described tmux. `codex plugin add prism@prism-local --json` refreshed it; cached `.mcp.json` and `skills/prism/SKILL.md` match the repository byte for byte. Codex restart remains pending. |
+
+Full validation passed: `cargo fmt --all --check`,
+`cargo clippy --locked --workspace --all-targets -- -D warnings`, and
+`cargo test --locked --workspace --all-targets` (209 Rust tests) from
+`features/prism`; `cargo test --locked -p prism-app-host --all-targets`
+(74 tests) and `bash ui-tests/run.sh` (11 check suites and screenshots) from
+`features/prism/app`. Changes are limited to Codex probes and documentation.
+
+The no-model probe exited 0 and all 23 Python probe regressions passed, including
+missing/mismatched override rejection and redaction of the MCP observation.
+No model turn or hook trust was used. The real publish/Ask/drop/undo/close/reopen/
+bookmark loop and Ask/Explain delivery remain open; the live-app check above
+establishes pairing and reachability only.
+
 ## Automated checks
 
 From `features/prism/`, with the compiler environment in
