@@ -50,6 +50,28 @@ No model turn or hook trust was used. The real publish/Ask/drop/undo/close/reope
 bookmark loop and Ask/Explain delivery remain open; the live-app check above
 establishes pairing and reachability only.
 
+## Real Codex desktop loop (2026-11-13)
+
+The native Prism tools in this conversation published document
+`ffd24728-9a04-4678-b027-26e52e34936c`, titled "Codex integration validation".
+The user operated the real host app; each result below was read back through the
+same conversation's native MCP tools. The existing bridge reported `connected`
+to `host.docker.internal:7717` with its pairing file found and no error.
+
+| Check | Observed result |
+| --- | --- |
+| Publish | Three integration items appeared in the app; native inspection returned revision 1 with stable IDs and orders 0, 1, 2. |
+| Ask without typed text | The user clicked Ask on item 3, "Question delivery". `prism_questions` listed and retrieved request `01a1d66b-2432-7513-a782-d05f2a555a6e` with the exact item reference, body/source quote and revision-1 snapshot; `intent` was absent/null and no answer was recorded. Retrieval followed the user's "asked" message, not an automatic notification. |
+| Drop | App Drop set item 3's `archived` flag at revision 2, preserving its ID, body and order 2. |
+| Undo | App Undo restored `archived: false` at revision 3 and kept the same item number. |
+| Close | App Close produced revision 4 with `closed: true` in both document inspection and the summary list. |
+| Reopen and bookmark | After the user reopened and bookmarked item 3, inspection returned revision 6, `closed: false`, and bookmark `be7ae775-472b-4588-99c3-c07da148983e` pointing to that item; the summary showed one bookmark. |
+| Shared-question persistence | The original Ask still returned the same revision-1 frozen snapshot after drop, undo, close, reopen and bookmark. |
+
+Handover point 6 is closed. The user confirmed Codex had not restarted; point 8
+remains open until the final installed binary and refreshed skill are loaded in a
+new MCP process. This loop did not claim automatic Ask/Explain delivery.
+
 ## Automated checks
 
 From `features/prism/`, with the compiler environment in

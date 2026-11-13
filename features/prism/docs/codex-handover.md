@@ -97,8 +97,9 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
 5. **Closed (2026-11-13):** Gate 1.3, Codex half: `~/.codex/prism/app.json` is readable
    through the host's mounted Codex directory with mode 0600. The live app at
    `host.docker.internal:7717` proved the same token with protocol 3; no token was printed.
-6. The real Codex loop against the app: publish, ask from the app, drop, undo, close and
-   reopen a document, bookmark.
+6. **Closed (2026-11-13):** the real native Codex/host-app loop passed publish, Ask without
+   typed text, drop, undo, close, reopen and bookmark. Native inspection verified revisions
+   1, 2, 3, 4 and 6 and the preserved Ask snapshot; see `docs/validation.md`.
 7. Ask without a typed question: for Claude the mod puts the reference into the prompt box
    and the user types there. Codex gets shared questions only through `prism_questions`
    (`src/adapters/codex.rs` never fills a prompt). Decide how a reference-only ask reaches
