@@ -11,7 +11,14 @@ codex plugin add prism@prism-local
 Start `codex` normally and discuss your task. When needed, ask it to show the
 plan in Prism. The first tool call attaches that same conversation, and the Prism
 desktop app shows it in a tab; later calls reuse the attachment. No CLI restart
-is needed.
+is needed for attachment. After installing an updated binary or plugin, restart
+Codex to load its current tool schema and skill.
+
+Ask "Prism status", or invoke the Prism skill without a publication or retrieval
+request, to report the app link state through `prism_status`. It returns the
+host, port, pairing-file availability and any connection error without changing
+content. Only `connected` means the link is established; the first call can
+still report `connecting` or `waiting`.
 
 The native compatibility manifest loads `skills/prism/SKILL.md` and `.mcp.json`.
 The binding records the MCP process by its process ID and start time. Native

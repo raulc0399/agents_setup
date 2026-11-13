@@ -277,6 +277,48 @@ fn codex_mcp_attaches_lazily_reuses_restarts_prunes_and_retires() {
 }
 
 #[test]
+fn codex_status_attaches_without_content_and_reports_the_missing_app() {
+    let project = Project::new();
+    let mut mcp = Mcp::start(&project);
+    let thread = Uuid::new_v4().to_string();
+    assert!(project.live_bindings().is_empty());
+
+    let mut status = Value::Null;
+    wait_until("status did not report the missing pairing file", || {
+        let (error, text) = mcp.tool(&thread, "prism_status", json!({}));
+        assert!(!error, "{text}");
+        status = serde_json::from_str::<Value>(&text).unwrap()["data"]["app"].clone();
+        status["state"] == "retrying"
+    });
+    assert_eq!(status["pairing_found"], false);
+    assert_eq!(
+        status["pairing_file"],
+        project
+            .directory
+            .path()
+            .join("no-app.json")
+            .to_str()
+            .unwrap()
+    );
+    assert!(status["port"].is_null());
+    assert!(
+        status["error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty())
+    );
+    assert_eq!(mcp.inspect(&thread)["data"]["total"], 0);
+    let [(path, binding)] = project.live_bindings().try_into().ok().unwrap();
+    assert_eq!(binding.server_pid, mcp.child.id());
+    assert_eq!(binding.conversation.as_deref(), Some(thread.as_str()));
+
+    let (error, text) = mcp.tool(&Uuid::new_v4().to_string(), "prism_status", json!({}));
+    assert!(error);
+    assert!(text.contains("already attached to another live conversation"));
+    assert!(!read_binding(&path).unwrap().retired);
+    assert_eq!(project.live_bindings().len(), 1);
+}
+
+#[test]
 fn claude_attach_retires_a_stale_session_of_the_same_process() {
     let project = Project::new();
     let attach = |conversation: &str| -> PathBuf {

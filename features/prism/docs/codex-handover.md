@@ -88,8 +88,9 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
    bridge; only `connect_unix` is still called (`src/bridge.rs`). Delete it (move
    `connect_unix` to `src/io.rs`) or reconnect it to Codex's app-server.
 2. `AgentKind::label()` in `prism-core/src/model.rs` is unused.
-3. No Codex tool exposes the bridge's `status` operation (`{"method":"status"}`; see
-   `src/applink.rs`), so Codex has no equivalent of Claude's `/prism`.
+3. **Closed (2026-11-13):** `prism_status` exposes the bridge's read-only `status`
+   operation through the existing native attachment. Ask "Prism status" or invoke the
+   Prism skill without a content/retrieval request; it reports link state and errors.
 4. **Closed (2026-11-13):** the native no-model probe verified exact forwarding of fresh
    `PRISM_APP_FILE` and `PRISM_APP_HOST` values into the installed plugin's MCP process,
    using `env_vars` read from `plugins/codex/.mcp.json`; both configured-thread MCP
@@ -106,10 +107,13 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
    Explain is enabled on Codex tabs and waits for this explicit handoff, without claiming
    automatic prompt insertion. Claude's mod delivery is unchanged.
 8. Restart Codex after installing the new binary so it loads the new tool schema
-   (`prism_action` close/reopen/bookmark/unbookmark, `prism_publish` `lanes`) and skill
+   (`prism_status`, `prism_action` close/reopen/bookmark/unbookmark, `prism_publish` `lanes`) and skill
    text. The release binary was built and installed to `~/.local/bin/prism` on
    2026-11-13. `codex plugin add prism@prism-local --json` refreshed the stale cached
-   plugin; its `.mcp.json` and skill now match the repository. Restart is still pending.
+   plugin; its `.mcp.json` and skill now match the repository. After the status addition,
+   the final binary and skill were installed again; a fresh `tools/list` shows all six
+   tools. The user confirmed the current conversation has not restarted; restart is
+   still pending.
 9. **Closed (2026-11-13):** the user clicked Explain in the host app and sent its exact-ID
    prompt here. Codex retrieved the request, recorded the explanation with `prism_answer`,
    and the user confirmed it appeared in the app. See `docs/validation.md`.

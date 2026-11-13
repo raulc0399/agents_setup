@@ -101,6 +101,21 @@ their corresponding changes.
 generated its screenshots. A separate 1280x800 handoff preview was inspected:
 the exact-request prompts are selectable and wrap within the item panel.
 
+## Codex status tool (2026-11-13)
+
+Handover point 3 is closed. Eight MCP tests and three binary attachment tests
+passed. They cover the empty status schema, rejection of unknown/routing arguments
+and missing native metadata, first-call attachment with no documents, diagnostics
+for a missing pairing file, and refusal of a foreign thread without retiring the
+bound conversation. The new status-schema regression failed before implementation.
+The Claude schema-parity check excludes only this Codex-specific tool; Claude's
+five content tools and native `/prism` command are unchanged.
+
+The final installed release's fresh stdio `tools/list` reports six tools, including
+`prism_status`. Cached `.mcp.json` and `skills/prism/SKILL.md` match the repository.
+Discovery of the new tool in this already-running conversation awaits the Codex
+restart in point 8.
+
 ## Automated checks
 
 From `features/prism/`, with the compiler environment in

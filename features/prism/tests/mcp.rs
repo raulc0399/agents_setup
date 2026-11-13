@@ -69,22 +69,51 @@ fn protocol_negotiation_and_notifications_are_compatible() {
         assert_eq!(response["result"]["protocolVersion"], version);
     }
     assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
-    assert_eq!(tools()["tools"].as_array().unwrap().len(), 5);
-    for name in ["prism_inspect", "prism_questions"] {
+    assert_eq!(tools()["tools"].as_array().unwrap().len(), 6);
+    for name in ["prism_inspect", "prism_questions", "prism_status"] {
         assert!(operation(name, json!({})).is_ok());
     }
 }
 
 #[test]
+fn status_uses_the_bridge_operation_without_arguments() {
+    let tools = tools();
+    let status = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "prism_status")
+        .unwrap();
+    assert_eq!(status["inputSchema"]["properties"], json!({}));
+    assert_eq!(status["inputSchema"]["additionalProperties"], false);
+    for arguments in [json!({}), Value::Null] {
+        assert!(matches!(
+            operation("prism_status", arguments).unwrap(),
+            prism::bridge::Operation::Status(_)
+        ));
+    }
+    for arguments in [
+        json!({"thread_id": Uuid::new_v4()}),
+        json!({"binding": "/tmp/binding.json"}),
+        json!({"unexpected": true}),
+        json!([]),
+    ] {
+        assert!(operation("prism_status", arguments).is_err());
+    }
+}
+
+#[test]
 fn missing_native_thread_cannot_attach() {
-    let result = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"prism_inspect","arguments":{}}})).unwrap();
-    assert_eq!(result["result"]["isError"], true);
-    assert!(
-        result["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("native caller metadata is missing")
-    );
+    for name in ["prism_inspect", "prism_status"] {
+        let result = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":{}}})).unwrap();
+        assert_eq!(result["result"]["isError"], true);
+        assert!(
+            result["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("native caller metadata is missing")
+        );
+    }
 }
 
 #[test]

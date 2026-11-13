@@ -1,13 +1,18 @@
 ---
 name: prism
-description: Publish lists, plans, findings and diagrams to Prism when the user asks for a visual workspace, and retrieve explicitly shared questions in this conversation.
+description: Check Prism connection status, publish requested lists and diagrams, and retrieve explicitly shared questions in this conversation.
 ---
 
 Use the native Prism tools for content the user asks to see visually. Do not
 automatically extract conversation content (the Decided lines below are the one
 exception) or open another agent conversation.
 
-- To attach Prism without publishing content, call `prism_inspect` with `{}`.
+- When invoked without a publication or retrieval request, or when the user asks
+  for Prism status, call `prism_status` with `{}`. Report the returned app link
+  state and any connection error briefly; only `connected` means the app link
+  is established. The first call may still report `connecting` or `waiting`.
+- To inspect published content, call `prism_inspect`; both tools attach Prism
+  without publishing content.
 - Call `prism_inspect` before revising existing content; preserve stable IDs and
   use its current document revision when calling `prism_publish` or `prism_action`.
 - When listing documents or shared questions, repeat with returned `next_cursor`

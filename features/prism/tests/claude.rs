@@ -67,7 +67,12 @@ fn package_never_embeds_binding_values_or_credentials() {
 #[test]
 fn tool_schemas_match_the_shared_mcp_definitions() {
     let shared = prism::mcp::tools();
-    let shared = shared["tools"].as_array().unwrap();
+    let shared: Vec<_> = shared["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["name"] != "prism_status")
+        .collect();
     let package = json("hooks/tools.json");
     let package = package.as_array().unwrap();
     assert_eq!(package.len(), shared.len());

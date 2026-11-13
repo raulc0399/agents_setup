@@ -1,6 +1,7 @@
 //! Native stdio MCP tools. Routing identity comes exclusively from Codex metadata.
 use crate::bridge::{
     ActionParams, AnswerParams, BridgeClient, InspectParams, Operation, QuestionParams,
+    StatusParams,
 };
 use crate::model::{Id, MAX_PAYLOAD_BYTES};
 use anyhow::{Context, Result, bail, ensure};
@@ -35,6 +36,7 @@ pub fn tools() -> Value {
         &["id", "title", "members"],
     );
     json!({"tools":[
+        {"name":"prism_status","description":"Report this Codex conversation's Prism desktop app link state, host, port, pairing-file availability and latest connection error. Attaches this conversation when needed without publishing content. Use when the user asks for Prism connection status. App-link failures are returned in the status.","inputSchema":object(json!({}), &[])},
         {"name":"prism_publish","description":"Publish or revise requested visual content in Prism for this Codex conversation; the Prism app shows it. Use fresh UUIDs only for new content; reuse returned IDs and expected revision for updates. Omitted records remain unchanged. Every element, relationship and group keeps the position of its first publication: what a publish adds goes after the last record, and nothing existing moves. Diagrams number arrows in that order and never renumber them, so list relationships in the order the data flows; when a flow changes in the middle, publish the diagram as a new document instead of adding a mid-flow arrow. For a diagram keep to at most 7 boxes, 9 arrows and 3 lanes per document; lanes are laid out as rows or columns automatically. Retrying the same request ID requires the identical payload.","inputSchema":object(json!({"request_id":id_schema(),"document_id":optional_id(),"expected_revision":{"type":["integer","null"],"minimum":0},"title":{"type":"string","maxLength":512},"elements":{"type":"array","items":element,"maxItems":2000},"relationships":{"type":"array","items":relation,"maxItems":4000},"groups":{"type":"array","items":group,"maxItems":500},"lanes":{"anyOf":[{"enum":["auto","rows","columns"]},{"type":"null"}],"description":"How a diagram lays out its lanes (groups): as rows stacked top to bottom, or as columns side by side. Prism chooses automatically at the first publish with two lanes and keeps that choice; omitted or null keeps the current one, \"auto\" chooses again. Set rows or columns only when the automatic choice reads badly."}}), &["request_id","document_id","expected_revision","title","elements","relationships","groups"])},
         {"name":"prism_inspect","description":"Inspect published Prism content in this exact conversation. Omit document_id to list at most 100 document summaries, each with its closed flag and its number of bookmarks; repeat with returned next_cursor until null. A document's bookmarks are the user's marks for things to come back to, each with the item ID and the quote when the user marked selected text; read them when the user refers to the bookmarked items. Private view state such as selections, hidden items and filters is never returned.","inputSchema":object(json!({"document_id":optional_id(),"cursor":optional_id()}), &[])},
         {"name":"prism_action","description":"Apply explicitly requested acceptance, archive, bookmark or unbookmark to shared content IDs, or close or reopen the whole document (without ids), at the expected revision. A closed document leaves the document strip for everyone and stays listed under Closed until it is reopened or published to again. Acceptance is content feedback, never permission to implement or run tools. Bookmarks are the user's marks for things to come back to: do not add or remove them unless the user asks; bookmark and unbookmark make a new revision like accept; the tool bookmarks whole items only (bookmarks of selected text are made in the app), and unbookmark takes bookmark IDs from inspect, or item IDs to remove the bookmark on the whole item.","inputSchema":object(json!({"document_id":id_schema(),"expected_revision":{"type":"integer","minimum":0},"action":object(json!({"action":{"enum":["accept","archive","close","reopen","bookmark","unbookmark"]},"ids":{"type":"array","items":id_schema(),"minItems":1,"maxItems":6500,"uniqueItems":true,"description":"Required for accept, archive, bookmark and unbookmark; omitted for close and reopen."}}), &["action"])}), &["document_id","expected_revision","action"])},
@@ -82,6 +84,7 @@ pub fn operation(name: &str, arguments: Value) -> Result<Operation> {
         "prism_action" => &["document_id", "expected_revision", "action"],
         "prism_questions" => &["request_id", "cursor"],
         "prism_answer" => &["request_id", "text"],
+        "prism_status" => &[],
         _ => bail!("unknown Prism tool"),
     };
     let arguments = if arguments.is_null() {
@@ -104,6 +107,7 @@ pub fn operation(name: &str, arguments: Value) -> Result<Operation> {
             Operation::Questions(serde_json::from_value::<QuestionParams>(arguments)?)
         }
         "prism_answer" => Operation::Answer(serde_json::from_value::<AnswerParams>(arguments)?),
+        "prism_status" => Operation::Status(serde_json::from_value::<StatusParams>(arguments)?),
         _ => unreachable!("tool name validated"),
     })
 }

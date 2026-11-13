@@ -357,3 +357,15 @@ The app enables Explain for Codex tabs and labels an unanswered request as share
 waiting for the user to send its prompt. It never claims prompt insertion or an
 automatic turn. Handoff text is derived from the shared question after a reload;
 there is no additional app-local content state. Claude's mod delivery is unchanged.
+
+### Codex connection status (2026-11-13)
+
+`prism_status` calls the existing bridge `Status` operation through the same
+native-thread and MCP-process attachment checks as the content tools. It accepts
+no arguments and returns the app link state, host, port, pairing-file availability
+and last connection error. The skill uses it for "Prism status" or an invocation
+without a publication/retrieval request. This is a skill/tool equivalent of
+Claude's `/prism`, not a new native Codex slash command.
+
+The installed release advertises six tools, including `prism_status`. The current
+conversation still needs a restart to discover that tool.
