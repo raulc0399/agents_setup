@@ -369,3 +369,13 @@ Claude's `/prism`, not a new native Codex slash command.
 
 The installed release advertises six tools, including `prism_status`. The current
 conversation still needs a restart to discover that tool.
+
+### Unused adapter removal (2026-11-13)
+
+The app-server adapter described in the historical sections above had no production
+caller after launcher removal. `src/adapters/codex.rs` and its module declaration
+are now deleted. Its remaining socket helper, `connect_unix`, moved unchanged to
+`src/io.rs` with its full-listener regression; both bridge references use that
+location. `AgentKind::label()` was also unused and removed. Cargo dependencies
+remain required elsewhere. Claude's adapter, shared native-event types and the
+disabled native-send boundary are unchanged.

@@ -84,10 +84,11 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
 
 ## Codex checklist
 
-1. `CodexAdapter` (`src/adapters/codex.rs`, about 1,000 lines, 13 tests) is unused by the
-   bridge; only `connect_unix` is still called (`src/bridge.rs`). Delete it (move
-   `connect_unix` to `src/io.rs`) or reconnect it to Codex's app-server.
-2. `AgentKind::label()` in `prism-core/src/model.rs` is unused.
+1. **Closed (2026-11-13):** deleted the unused `src/adapters/codex.rs` and its module
+   declaration. Moved `connect_unix` unchanged into `src/io.rs`, retained its full-listener
+   regression there, and updated the two bridge references. Dependencies remain needed.
+2. **Closed (2026-11-13):** removed unused `AgentKind::label()` from
+   `prism-core/src/model.rs`; the used `cli_name()` remains.
 3. **Closed (2026-11-13):** `prism_status` exposes the bridge's read-only `status`
    operation through the existing native attachment. Ask "Prism status" or invoke the
    Prism skill without a content/retrieval request; it reports link state and errors.

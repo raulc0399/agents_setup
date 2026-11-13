@@ -116,6 +116,39 @@ The final installed release's fresh stdio `tools/list` reports six tools, includ
 Discovery of the new tool in this already-running conversation awaits the Codex
 restart in point 8.
 
+## Codex cleanup and final validation (2026-11-13)
+
+Handover points 1 and 2 are closed. Read-only review found no remaining callers
+of `CodexAdapter` or `AgentKind::label()`. `connect_unix` is byte-for-byte identical
+in `src/io.rs`; its backlog regression still verifies prompt failure with a full
+listener, and the bridge continues to distinguish refused, live and full sockets.
+The adapter's dependencies were checked for other users; none needed removal.
+
+The combined final implementation passed every required command:
+
+| Location | Command | Result |
+| --- | --- | --- |
+| `features/prism` | `cargo fmt --all --check` | PASS |
+| `features/prism` | `cargo clippy --locked --workspace --all-targets -- -D warnings` | PASS |
+| `features/prism` | `cargo test --locked --workspace --all-targets` | PASS: 199 tests |
+| `features/prism/app` | `cargo test --locked -p prism-app-host --all-targets` | PASS: 74 tests |
+| `features/prism/app` | `bash ui-tests/run.sh` | PASS: all 11 suites and screenshots |
+| `features/prism` | `cargo build --locked --release` | PASS; installed to `~/.local/bin/prism` |
+
+The Rust total changes from 209 to 199: the adapter module contained 13 tests,
+its socket regression was retained in `src/io.rs`, and two status tests were
+added. The earlier 23 Python probe regressions and native no-model environment
+probe also passed. Initial narrow attachment runs immediately after rebuilding
+hit a transient `start Prism bridge: No such file or directory`; unchanged reruns
+and the final full run passed. Mounted-filesystem executable visibility is
+suspected, not established; no startup change was made for it.
+
+Independent read-only reviews covered status routing, socket relocation and the
+UI handoff. The delayed Codex-answer and Claude-preservation findings were fixed
+and their regressions passed. Only handover point 8 remains open: restart Codex
+to load the final installed tool schema and skill, then verify `prism_status` in
+the resumed conversation. Nothing was pushed.
+
 ## Automated checks
 
 From `features/prism/`, with the compiler environment in

@@ -1,7 +1,6 @@
 //! Native conversation capabilities and delivery observations.
 
 pub mod claude;
-pub mod codex;
 
 use crate::model::{DeliveryOutcome, MAX_PAYLOAD_BYTES, MAX_TEXT_BYTES, Question};
 use serde::{Deserialize, Serialize};

@@ -23,13 +23,6 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
-    pub fn label(&self) -> &'static str {
-        match self {
-            AgentKind::Codex => "Codex",
-            AgentKind::Claude => "Claude",
-        }
-    }
-
     pub fn cli_name(&self) -> &'static str {
         match self {
             AgentKind::Codex => "codex",

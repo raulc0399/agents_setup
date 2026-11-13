@@ -764,7 +764,7 @@ fn bind_listener(socket: &Path) -> Result<UnixListener> {
                 && metadata.mode() & 0o7777 == 0o600,
             "invalid existing bridge socket"
         );
-        match crate::adapters::codex::connect_unix(socket) {
+        match crate::io::connect_unix(socket) {
             Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => {
                 fs::remove_file(socket)?
             }
@@ -906,7 +906,7 @@ mod tests {
         let listener = UnixListener::bind(&path).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         let mut clients = Vec::new();
-        while let Ok(client) = crate::adapters::codex::connect_unix(&path) {
+        while let Ok(client) = crate::io::connect_unix(&path) {
             clients.push(client);
         }
         let (send, receive) = std::sync::mpsc::channel();
