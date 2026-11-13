@@ -946,8 +946,8 @@ button {
   color: var(--danger);
 }
 
-/* The state of an item's latest explain request, as for questions: on its way, in the
-   prompt box, explained, not delivered, no explanation arrived. */
+/* The state of an item's latest explain request, as for questions: shared, on its way,
+   in the prompt box, explained, not delivered, no explanation arrived. */
 .badge.bookmark {
   display: inline-flex;
   align-items: center;
@@ -966,7 +966,8 @@ button {
   font-style: italic;
 }
 
-.badge.explanation.state-prompt {
+.badge.explanation.state-prompt,
+.badge.explanation.state-shared {
   color: var(--accent);
 }
 
@@ -1024,6 +1025,16 @@ button {
 .card-question .state {
   color: var(--faint);
   font-size: 11px;
+}
+
+.codex-handoff {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.codex-handoff p {
+  margin: 8px 0;
 }
 
 /* Question states: in the prompt box, answered, needs attention, failed. */
@@ -1465,7 +1476,8 @@ button {
   font-style: italic;
 }
 
-.explanation-state.state-prompt {
+.explanation-state.state-prompt,
+.explanation-state.state-shared {
   color: var(--accent);
   font-style: normal;
   font-weight: 600;
@@ -1749,7 +1761,8 @@ button {
   --explained: var(--muted);
 }
 
-.diagram-svg .prism-explained.prism-state-prompt {
+.diagram-svg .prism-explained.prism-state-prompt,
+.diagram-svg .prism-explained.prism-state-shared {
   --explained: var(--accent);
 }
 

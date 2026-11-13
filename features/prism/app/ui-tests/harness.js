@@ -1525,21 +1525,21 @@ function explanationShown() {
  * Returns the shared question, to answer it later with `explained`.
  */
 async function shareExplanation(backend, sent, request, answer = null, outcome = undefined) {
-  const next = await backend.content(KEYS.LIVE);
+  const next = await backend.content(sent.key);
   const { selection, items, quoted = null } = sent.command;
   const shared = explainRequest(String(request ?? 0).padStart(12, '0'), selection.document_id, selection.revision, selection.ids, referenceOf(items), { answer, quoted, ...(outcome ? { outcome } : {}) });
   const question = request === null ? { ...shared, request_id: sent.id } : shared;
   next.questions.push(question);
-  backend.update(KEYS.LIVE, next);
+  backend.update(sent.key, next);
   await settle();
   return question;
 }
 
 /** The agent records `answer` on the shared `question`. */
-async function explained(backend, question, answer) {
-  const next = await backend.content(KEYS.LIVE);
+async function explained(backend, question, answer, session = KEYS.LIVE) {
+  const next = await backend.content(session);
   next.questions.find((candidate) => candidate.request_id === question.request_id).answer = answer;
-  backend.update(KEYS.LIVE, next);
+  backend.update(session, next);
   await settle();
 }
 
@@ -1751,7 +1751,7 @@ async function explainChecks(backend, app, expect) {
     return mark.x >= outline.x && mark.x + mark.width <= outline.x + outline.width && mark.y >= outline.y && mark.y + mark.height <= outline.y + outline.height && (clear || !clearOfTexts);
   };
   expect(placed(item(4)), 'the badge sits inside the box, clear of its texts');
-  await shareExplanation(backend, { command: { ...inDiagram.command, selection: { ...inDiagram.command.selection, ids: [item(6)] }, items: [{ number: 6, title: 'Archive raw batches', quote: 'Raw uploads' }] } }, 5, 'Kept for audits.');
+  await shareExplanation(backend, { key: KEYS.LIVE, command: { ...inDiagram.command, selection: { ...inDiagram.command.selection, ids: [item(6)] }, items: [{ number: 6, title: 'Archive raw batches', quote: 'Raw uploads' }] } }, 5, 'Kept for audits.');
   expect(await waitFor(() => boxBadge(item(6)) === 'EXPLAINED') && placed(item(6)), 'and inside a text box, which has no head line');
   const longTitle = await backend.content(KEYS.LIVE);
   longTitle.documents.find((candidate) => candidate.id === KEYS.RELEASE).revision = 3;
@@ -1770,7 +1770,7 @@ async function explainChecks(backend, app, expect) {
   await settle();
   expect(backend.exports.length > 0 && !backend.exports.at(-1).svg.includes('prism-explained') && box(item(4)).querySelector('.prism-explained'), 'an export leaves the badge out');
 
-  // A Codex tab, live: Explain is disabled and says why, Ask stays; E sends nothing.
+  // A Codex tab, live: Ask and Explain share requests with an explicit handoff to Codex.
   backend.change((next) => {
     next.sessions.find((session) => session.key === KEYS.CODEX).link = { state: 'live' };
   });
@@ -1779,11 +1779,81 @@ async function explainChecks(backend, app, expect) {
   app.updateView(KEYS.CODEX, { focus: 'a2000000-0000-4000-8000-000000000001' });
   await settle();
   const states2 = () => [...document.querySelectorAll('.detail-panel .panel-actions .button')].map((node) => `${node.textContent}:${node.disabled}`).join('|');
-  expect(states2() === 'Ask:false|Explain:true|Bookmark:false|Accept:false|Drop:false' && explainButton().title === 'Explain needs the Claude mod; ask in Codex instead', `Explain is disabled for Codex: ${states2()} ${explainButton()?.title}`);
+  expect(states2() === 'Ask:false|Explain:false|Bookmark:false|Accept:false|Drop:false', `Explain is available for Codex: ${states2()}`);
   const sentCodex = backend.sent.length;
+  const codexQuote = selectText(document.querySelector('.detail-panel .panel-body'), 0, 18);
   key('e');
   await settle();
-  expect(backend.sent.length === sentCodex && message() === 'Explain needs the Claude mod; ask in Codex instead', `E says why: ${message()}`);
+  expect(backend.sent.length === sentCodex + 1 && backend.sent.at(-1)?.command.intent === 'explain', `E shares an explain request: ${JSON.stringify(backend.sent.at(-1))}`);
+  await reply();
+  expect(message() === 'Shared item 1. Send the prompt in the item panel to Codex.', `Codex delivery is explicit: ${message()}`);
+  const codexExplain = backend.sent.at(-1);
+  expect(codexExplain.command.quoted === 'a2000000-0000-4000-8000-000000000001' && codexExplain.command.items[0].quote === codexQuote, 'Codex Explain preserves the selected quote');
+  const codexRequest = await shareExplanation(backend, codexExplain, null, null, { state: 'pending' });
+  const handoffs = () => [...document.querySelectorAll('.detail-panel .codex-handoff code')].map((node) => node.textContent);
+  expect(handoffs().includes(`Explain Prism request ${codexExplain.id}.`) && badge('a2000000-0000-4000-8000-000000000001') === 'shared', `the stored request has an exact handoff: ${handoffs()}`);
+  expect(explanationShown()?.state === 'Waiting for you to send the prompt in Codex', `no automatic start is claimed: ${shown()}`);
+  const handoff = document.querySelector('.detail-panel .codex-handoff');
+  expect(getComputedStyle(handoff.querySelector('code')).userSelect === 'text' && handoff.scrollWidth <= handoff.clientWidth, 'the exact prompt is selectable and stays inside its panel');
+  app.explaining.clear();
+  await app.loadContent(KEYS.CODEX);
+  await settle();
+  expect(handoffs().includes(`Explain Prism request ${codexExplain.id}.`), 'the handoff is rebuilt from shared state without a local delivery record');
+  await explained(backend, codexRequest, 'Invoices are read in bounded pages.', KEYS.CODEX);
+  expect(!handoffs().length && explanationShown()?.quote === codexQuote && explanationShown()?.paragraphs.join('') === 'Invoices are read in bounded pages.', 'the matching answer replaces the Explain handoff and retains its quote');
+
+  window.getSelection().removeAllRanges();
+  key('Enter');
+  await settle();
+  const codexAsk = backend.sent.at(-1);
+  expect(codexAsk.key === KEYS.CODEX && !codexAsk.command.intent && !('text' in codexAsk.command), 'Codex Ask shares a reference without inventing a question');
+  await reply();
+  expect(message() === 'Shared item 1. Send the prompt in the item panel to Codex.', `Ask never claims prompt insertion: ${message()}`);
+  const codexContent = await backend.content(KEYS.CODEX);
+  const ordinary = { ...codexRequest, request_id: codexAsk.id, intent: null, answer: null, text: referenceOf(codexAsk.command.items) };
+  codexContent.questions.push(ordinary);
+  backend.update(KEYS.CODEX, codexContent);
+  await settle();
+  expect(handoffs().includes(`Use Prism request ${codexAsk.id} as context for my next question.`), `Ask has its own exact handoff: ${handoffs()}`);
+
+  // A manual handoff stays usable beyond the automatic delivery timeout.
+  const oldTime = (Date.now() - EXPLAIN_TIMEOUT_MS - 1000).toString(16).padStart(12, '0');
+  const waiting = { ...codexRequest, request_id: `${oldTime.slice(0, 8)}-${oldTime.slice(8)}-7000-8000-ffffffffffff`, answer: null };
+  codexContent.questions = [waiting, ordinary];
+  backend.update(KEYS.CODEX, codexContent);
+  await settle();
+  expect(badge('a2000000-0000-4000-8000-000000000001') === 'shared' && handoffs().includes(`Explain Prism request ${waiting.request_id}.`), 'manual retrieval does not time out or invite a duplicate request');
+
+  // A diagram selection without a focused item must reveal its handoff too.
+  const codexDiagram = await backend.content(KEYS.CODEX);
+  codexDiagram.documents.push((await backend.content(KEYS.LIVE)).documents.find((document) => document.id === KEYS.RELEASE));
+  backend.update(KEYS.CODEX, codexDiagram);
+  await settle();
+  app.updateView(KEYS.CODEX, { document: KEYS.RELEASE, focus: null, selected: [item(2), item(4)] });
+  expect(await waitFor(() => document.querySelector('.detail-panel .panel-tag')?.textContent === 'Diagram'), 'the diagram selection starts without an item panel');
+  key('e');
+  await settle();
+  const selectedCodex = backend.sent.at(-1);
+  await reply();
+  const selectedRequest = await shareExplanation(backend, selectedCodex, null, null, { state: 'pending' });
+  expect(handoffs().includes(`Explain Prism request ${selectedCodex.id}.`) && app.view(KEYS.CODEX).focus === item(2) && JSON.stringify(app.view(KEYS.CODEX).selected) === JSON.stringify([item(2), item(4)]), 'successful sharing reveals the exact handoff and preserves the selection');
+  expect(document.querySelector(`.diagram-svg [data-kind="box"][data-id="${item(2)}"] .prism-explained`)?.textContent === 'SHARED', 'the Codex diagram also waits for the manual handoff');
+  app.explaining.get(selectedCodex.id).sentAt -= EXPLAIN_TIMEOUT_MS + 1;
+  await app.loadContent(KEYS.CODEX);
+  expect(app.explaining.has(selectedCodex.id), 'a delayed manual handoff keeps its arrival tracking');
+  app.focus(KEYS.CODEX, item(4));
+  await explained(backend, selectedRequest, 'Upload before reviewing the batch.', KEYS.CODEX);
+  expect(app.view(KEYS.CODEX).focus === item(2) && !app.explaining.has(selectedCodex.id), 'a late Codex explanation still reveals its first item and completes tracking');
+  key('e');
+  await settle();
+  const endedCodex = backend.sent.at(-1);
+  await reply();
+  await shareExplanation(backend, endedCodex, null, null, { state: 'pending' });
+  backend.change((next) => {
+    next.sessions.find((session) => session.key === KEYS.CODEX).link = { state: 'ended', reason: 'conversation ended' };
+  });
+  await settle();
+  expect(!app.explaining.has(endedCodex.id), 'ending the Codex session clears a pending manual handoff tracker');
   backend.change((next) => {
     next.sessions.find((session) => session.key === KEYS.CODEX).link = { state: 'disconnected' };
   });
@@ -1900,6 +1970,23 @@ async function arrivalChecks(backend, app, expect) {
   app.explaining.get(late.id).sentAt -= EXPLAIN_TIMEOUT_MS + 1;
   await shareExplanation(backend, late, null, 'Too late.');
   expect(!app.explaining.has(late.id) && view().focus === plan(2), `a request that timed out is forgotten: ${view().focus}`);
+
+  // Claude's completed answer is still revealed when an ended state arrives with it.
+  const ended = await ask(plan(6), plan(2));
+  const endedContent = await backend.content(KEYS.LIVE);
+  const endedAnswer = explainRequest('000000000041', KEYS.PLAN, ended.command.selection.revision, ended.command.selection.ids, referenceOf(ended.command.items), { answer: 'Finished before the conversation ended.' });
+  endedContent.questions.push({ ...endedAnswer, request_id: ended.id });
+  app.contents.set(KEYS.LIVE, endedContent);
+  backend.change((next) => {
+    next.sessions.find((session) => session.key === KEYS.LIVE).link = { state: 'ended', reason: 'conversation ended' };
+  });
+  await settle();
+  expect(view().focus === plan(6) && explanationShown()?.paragraphs.includes('Finished before the conversation ended.') && !app.explaining.has(ended.id), 'Claude still reveals a completed answer alongside its ended state');
+  backend.update(KEYS.LIVE, endedContent);
+  backend.change((next) => {
+    next.sessions.find((session) => session.key === KEYS.LIVE).link = { state: 'live' };
+  });
+  await settle();
 
   // The diagram: the box asked about takes the keyboard, the pane shows its explanation.
   app.updateView(KEYS.LIVE, { document: KEYS.RELEASE });

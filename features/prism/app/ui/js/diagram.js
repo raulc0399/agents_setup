@@ -1224,10 +1224,10 @@ function renameHeads(svg, rename) {
 }
 
 /** The state of each item shown that was asked to be explained (EXPLANATION_STATES), by item ID. */
-function explainedBoxes({ document, rows, questions, ended, now }) {
+function explainedBoxes({ document, rows, questions, ended, now, agent }) {
   const explained = {};
   for (const row of rows) {
-    const explanation = explanationOf(questionsFor(questions, document.id, row.id), { ended, now });
+    const explanation = explanationOf(questionsFor(questions, document.id, row.id), { ended, now, agent });
     if (explanation) {
       explained[row.id] = explanation.status;
     }

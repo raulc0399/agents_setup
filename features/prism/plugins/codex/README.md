@@ -22,5 +22,14 @@ Native question sending stays disabled until current-conversation lifecycle and
 all required approval ownership gates pass. Explicit sharing and retrieval from
 the same conversation remain available through the shared application.
 
+In Prism, Ask and Explain share the selected items and show a selectable prompt
+in the item panel. Send it in the Codex conversation that published the item:
+Ask retrieves the reference for your next question; Explain retrieves the
+request and records the explanation back in Prism. The prompt names the exact
+request, so several shared requests cannot be confused. You can also say that
+you asked or clicked Explain in Prism; Codex retrieves the request or asks which
+one when ambiguous. These actions do not wake Codex automatically or fill its
+prompt box.
+
 Remove only the native package with `codex plugin remove prism@prism-local`.
 Project `.prism/state.db` content is preserved.

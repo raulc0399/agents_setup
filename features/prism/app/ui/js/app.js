@@ -3,7 +3,7 @@ import { MOD_KEY, h } from './dom.js';
 import { agentLabel, formatTime, projectName, shortConversation } from './format.js';
 import { ACCEPT_NOTE, BOOKMARK_NOTE, DROPPED_NOTE, ListView, bookmarkIcon } from './list.js';
 import { DetailPanel } from './panel.js';
-import { EXPLAIN_INTENT, EXPLAIN_TIMEOUT_MS, bookmarkCount, collapsed, documentsOf, explanationOf, hasDiagram, itemBookmarks, itemCount, itemIds, itemMark, nextExplainTimeout, quoteFound, rows as buildRows, sessionBookmarks } from './rows.js';
+import { CODEX_AGENT, EXPLAIN_INTENT, EXPLAIN_TIMEOUT_MS, bookmarkCount, collapsed, documentsOf, explanationOf, hasDiagram, itemBookmarks, itemCount, itemIds, itemMark, nextExplainTimeout, quoteFound, rows as buildRows, sessionBookmarks } from './rows.js';
 
 /** View state is saved this long after the last change, not on every key press. */
 const VIEW_SAVE_DELAY_MS = 300;
@@ -60,9 +60,9 @@ const PANE_KEY_STEP = 16;
 /** The narrow layout of styles.css: the pane goes below the content, without a width of its own. */
 const NARROW_LAYOUT = '(max-width: 760px)';
 
-/** Only the Claude mod delivers explain requests; for other agents Explain is disabled with this. */
-const EXPLAIN_AGENT = 'claude';
-const EXPLAIN_NEEDS_MOD = 'Explain needs the Claude mod; ask in Codex instead';
+/** Claude delivers explain requests through its mod; Codex uses an explicit user handoff. */
+const EXPLAIN_AGENTS = new Set(['claude', CODEX_AGENT]);
+const EXPLAIN_UNAVAILABLE = 'Explain is unavailable for this agent';
 const LINK_LABELS = { live: 'Live', disconnected: 'Disconnected', ended: 'Ended', waiting: 'Waiting for bridge' };
 const READ_ONLY_REASONS = {
   disconnected: 'Read-only until the bridge reconnects',
@@ -795,14 +795,14 @@ class App {
   scheduleExplainTimeout() {
     clearTimeout(this.explainTimer);
     const now = Date.now();
-    const due = [...this.contents.values()].map((content) => nextExplainTimeout(content?.questions ?? [], now)).filter((time) => time !== null);
+    const due = [...this.contents.entries()].filter(([key]) => this.session(key)?.agent !== CODEX_AGENT).map(([, content]) => nextExplainTimeout(content?.questions ?? [], now)).filter((time) => time !== null);
     this.explainTimer = due.length > 0 ? setTimeout(() => this.render(), Math.min(...due) - now + 1) : null;
   }
 
-  /** Why Explain is unavailable in a tab: only the Claude mod delivers explain requests. */
+  /** Why Explain is unavailable in a tab without a supported delivery route. */
   explainBlocked(key) {
     const agent = this.session(key)?.agent;
-    return agent && agent !== EXPLAIN_AGENT ? EXPLAIN_NEEDS_MOD : null;
+    return agent && !EXPLAIN_AGENTS.has(agent) ? EXPLAIN_UNAVAILABLE : null;
   }
 
   /** Rebuilds `container` only when `signature` changed, keeping keyboard focus otherwise. */
@@ -987,6 +987,7 @@ class App {
       this.showPanel(panel);
     }
     const details = {
+      agent: this.session(paneTab(pane))?.agent,
       document: current.document,
       rows: current.rows,
       selected,
@@ -2206,8 +2207,8 @@ class App {
   }
 
   /**
-   * Shares the focused or selected items of a pane with the CLI prompt box right away, where
-   * the user types the question. Text selected inside the focused item's text in the panel
+   * Shares the focused or selected items with the conversation: Claude fills its prompt box,
+   * while Codex needs the user to send the panel's handoff prompt. Text selected in the panel
    * becomes its quote; every other item is quoted in full. With `intent` explain, the agent
    * is asked to explain them, and the side pane shows its explanation on each item.
    */
@@ -2242,6 +2243,10 @@ class App {
       if (intent) {
         this.explaining.set(id, { key, documentId: current.document.id, itemId: targets[0].id, number: targets[0].number, sentAt });
       }
+      // The diagram overview has no request panel; reveal a selected item without clearing the selection.
+      if (this.session(key)?.agent === CODEX_AGENT && this.current(pane)?.document.id === current.document.id && !targets.some((row) => row.id === this.paneView(pane).focus)) {
+        this.focus(pane, targets[0].id);
+      }
     };
     this.asking.add(key);
     const sent = await this.send(
@@ -2255,7 +2260,7 @@ class App {
       },
       {
         sending: intent ? 'Asking for an explanation…' : 'Sharing…',
-        done: intent ? `Asked the conversation to explain ${numbered}.` : `Shared ${numbered} with the CLI prompt box.`,
+        done: this.session(key)?.agent === CODEX_AGENT ? `Shared ${numbered}. Send the prompt in the item panel to Codex.` : intent ? `Asked the conversation to explain ${numbered}.` : `Shared ${numbered} with the CLI prompt box.`,
         onSuccess: delivered,
         onError: release,
       },
@@ -2392,22 +2397,27 @@ class App {
   /**
    * Explain requests this window sent whose explanation arrived in the active tab: each shows
    * it (`showExplanation`); those that failed, were lost or timed out are forgotten, as are
-   * those of another tab that timed out.
+   * those of another tab that timed out. Codex's manual handoff waits until an answer or the
+   * session ends; it does not expire while the user prepares their prompt.
    */
   showArrivedExplanations() {
     const now = Date.now();
-    for (const [id, request] of [...this.explaining].filter(([, request]) => now - request.sentAt > EXPLAIN_TIMEOUT_MS)) {
-      this.explaining.delete(id);
+    for (const [id, request] of this.explaining) {
+      const session = this.session(request.key);
+      if (session?.agent === CODEX_AGENT ? session.link.state === 'ended' : now - request.sentAt > EXPLAIN_TIMEOUT_MS) {
+        this.explaining.delete(id);
+      }
     }
     const key = this.activeKey();
     const content = this.contents.get(key);
     if (!content) {
       return;
     }
-    const ended = this.session(key)?.link.state === 'ended';
+    const session = this.session(key);
+    const ended = session?.link.state === 'ended';
     for (const [id, request] of [...this.explaining].filter(([, request]) => request.key === key)) {
       const question = content.questions.find((candidate) => candidate.request_id === id);
-      const status = question ? explanationOf([question], { ended, now }).status : null;
+      const status = question ? explanationOf([question], { ended, now, agent: session?.agent }).status : null;
       if (status === 'done') {
         this.explaining.delete(id);
         this.showExplanation(request);

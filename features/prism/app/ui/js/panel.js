@@ -1,6 +1,6 @@
 import { MOD_KEY, h, reducedMotion } from './dom.js';
 import { ACCEPT_NOTE, BOOKMARK_NOTE, DROPPED_NOTE, bookmarkIcon, kindText, stateBadges, questionState } from './list.js';
-import { EXPLANATION_STATES, askedQuestions, explanationOf, itemBookmarks, itemMark, questionsFor, quoteFound, quotedText, typedQuestion } from './rows.js';
+import { CODEX_AGENT, EXPLAIN_INTENT, EXPLANATION_STATES, askedQuestions, explanationOf, itemBookmarks, itemMark, questionsFor, quoteFound, quotedText, typedQuestion } from './rows.js';
 
 /** The pane's section with an item's explanation. */
 const EXPLANATION_TITLE = 'Explanation';
@@ -31,12 +31,12 @@ export class DetailPanel {
   /**
    * `model`: {document, rows, focus: the focused item's ID or null, selected: Set of selected
    * item IDs, questions, readOnly: why commands are unavailable, or null, explainBlocked: why
-   * Explain alone is, or null, ended and now: for the state of explain requests, counts:
+   * Explain alone is, or null, agent, ended and now: for the state of explain requests, counts:
    * [boxes, arrows, badges] of the diagram, or null}. Rebuilt only when what it shows changed.
    */
   render(model) {
     this.model = model;
-    const { readOnly, explainBlocked = null, counts } = model;
+    const { readOnly, explainBlocked = null, counts, agent } = model;
     const row = model.rows.find((candidate) => candidate.id === model.focus) ?? null;
     const selected = model.rows.filter((candidate) => model.selected.has(candidate.id));
     const questions = row ? questionsFor(model.questions, model.document.id, row.id) : [];
@@ -44,7 +44,7 @@ export class DetailPanel {
     const bookmarks = row ? itemBookmarks(model.document, row.id) : [];
     // Bookmark is pressed when every item it acts on is bookmarked as a whole.
     const marked = (selected.length > 0 ? selected : [row]).every((item) => item && itemMark(model.document, item.id));
-    const signature = JSON.stringify([row, questions, explanation?.status, bookmarks, marked, selected.map((item) => [item.number, item.title, item.dropped]), readOnly, explainBlocked, row ? null : [model.document.title, counts]]);
+    const signature = JSON.stringify([row, questions, explanation?.status, bookmarks, marked, selected.map((item) => [item.number, item.title, item.dropped]), readOnly, explainBlocked, agent, row ? null : [model.document.title, counts]]);
     if (signature === this.signature) {
       return;
     }
@@ -52,7 +52,7 @@ export class DetailPanel {
     const actions = row || selected.length > 0 ? this.panelActions(row, selected, readOnly, explainBlocked, marked) : null;
     this.element.replaceChildren(
       ...(row
-        ? itemPanel(row, questions, explanation, actions, bookmarks.length > 0 ? bookmarksSection(row, bookmarks, readOnly, this.actions.onRemoveBookmark) : null)
+        ? itemPanel(row, questions, explanation, actions, bookmarks.length > 0 ? bookmarksSection(row, bookmarks, readOnly, this.actions.onRemoveBookmark) : null, agent)
         : overviewPanel(model.document.title, counts, selected, actions)),
     );
   }
@@ -112,7 +112,7 @@ export class DetailPanel {
 }
 
 /** The focused item; its `actions` come before its `bookmarks`, its `explanation` and its questions. */
-function itemPanel(row, questions, explanation, actions, bookmarks) {
+function itemPanel(row, questions, explanation, actions, bookmarks, agent) {
   const badges = stateBadges(row);
   return [
     h('div', { class: `panel-tag kind-${row.kind}` }, h('span', { class: 'kind', text: kindText(row) }), h('span', { class: 'number', text: row.step !== null ? `· link ${row.number}` : String(row.number) })),
@@ -123,7 +123,7 @@ function itemPanel(row, questions, explanation, actions, bookmarks) {
     actions,
     bookmarks,
     explanation ? explanationSection(row, explanation) : null,
-    ...askedQuestions(questions).map(questionBlock),
+    ...askedQuestions(questions).map((question) => questionBlock(question, agent)),
   ].filter(Boolean);
 }
 
@@ -133,7 +133,7 @@ function itemPanel(row, questions, explanation, actions, bookmarks) {
  * item. While a newer request is not answered, its state (EXPLANATION_STATES) comes first;
  * the older explanation stays until the newer one arrives.
  */
-function explanationSection(row, { status, reason, answered }) {
+function explanationSection(row, { status, reason, answered, request }) {
   const quote = answered?.quoted === row.id ? quotedText(answered, row.number) : '';
   const state = EXPLANATION_STATES[status].text(reason);
   return h(
@@ -141,6 +141,7 @@ function explanationSection(row, { status, reason, answered }) {
     { class: 'panel-explanation', 'aria-label': EXPLANATION_TITLE },
     h('h3', { text: EXPLANATION_TITLE }),
     state ? h('p', { class: `explanation-state state-${status}`, text: state }) : null,
+    status === 'shared' ? codexHandoff(request) : null,
     quote ? h('blockquote', { class: 'explanation-quote', text: quote }) : null,
     answered ? h('div', { class: 'explanation-text' }, paragraphs(answered.answer)) : null,
   );
@@ -291,7 +292,7 @@ function bookmarkButton({ count, marked, readOnly }, onBookmark) {
 }
 
 /** A shared question with its delivery state and answer, as the detail panel shows it. */
-export function questionBlock(question) {
+export function questionBlock(question, agent = null) {
   const typed = typedQuestion(question);
   const state = questionState(question);
   const items = question.snapshot.selection.ids.length;
@@ -301,5 +302,17 @@ export function questionBlock(question) {
     h('div', { class: 'q', text: typed || 'Shared as a reference' }),
     question.answer ? h('div', { class: 'a', text: question.answer }) : null,
     h('div', { class: 'state', text: items > 1 ? `${state.text} · asked about ${items} items` : state.text }),
+    agent === CODEX_AGENT && question.outcome.state === 'pending' && !question.answer ? codexHandoff(question) : null,
+  );
+}
+
+/** A shared request stays in the bridge; this prompt lets the user retrieve that exact one. */
+function codexHandoff(question) {
+  const prompt = question.intent === EXPLAIN_INTENT ? `Explain Prism request ${question.request_id}.` : `Use Prism request ${question.request_id} as context for my next question.`;
+  return h(
+    'div',
+    { class: 'codex-handoff' },
+    h('p', { text: 'Send this in the Codex conversation that published this item:' }),
+    h('code', { text: prompt }),
   );
 }

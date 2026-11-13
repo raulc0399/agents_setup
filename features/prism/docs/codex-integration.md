@@ -333,3 +333,27 @@ defaults and does not itself prove forwarding. Its mounted pairing file and the
 live app's protocol-3 proof were verified separately; see `docs/validation.md`.
 These checks do not establish automatic Ask/Explain delivery or replace the real
 Codex/app loop.
+
+### Explicit Ask and Explain handoff (2026-11-13)
+
+The installed `codex-cli 0.167.0` schema was regenerated with
+`codex app-server generate-json-schema --experimental --out /tmp/prism-codex-delivery-schema`.
+`ClientRequest.json` exposes `turn/start`, `turn/steer`, `thread/queue/*`,
+`thread/inject_items` and `mcpServer/event/stream/start`/`stop`, but no prompt-draft
+insertion method. `ThreadInjectItemsParams.json` describes appending raw Responses
+items to model-visible history; it is not prompt editing. The MCP event-stream
+notification wraps events for a subscribed client; no model wakeup was verified.
+These observations do not reopen the native-delivery gates.
+
+Ask and Explain therefore use an explicit handoff. The app stores the request in
+the bridge, then shows a selectable prompt naming its exact request ID in the
+item panel. The user sends it in the Codex conversation that published the item.
+Codex retrieves the frozen snapshot with `prism_questions`; a reference-only Ask
+waits for the user's actual question, while Explain records its answer with
+`prism_answer`. The skill also recognizes "I asked from Prism" and "I clicked
+Explain in Prism", resolving the intended request or asking when ambiguous.
+
+The app enables Explain for Codex tabs and labels an unanswered request as shared,
+waiting for the user to send its prompt. It never claims prompt insertion or an
+automatic turn. Handoff text is derived from the shared question after a reload;
+there is no additional app-local content state. Claude's mod delivery is unchanged.

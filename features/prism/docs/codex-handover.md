@@ -100,17 +100,16 @@ All of this is in the shared bridge and `prism-core`, so Codex gets it with the 
 6. **Closed (2026-11-13):** the real native Codex/host-app loop passed publish, Ask without
    typed text, drop, undo, close, reopen and bookmark. Native inspection verified revisions
    1, 2, 3, 4 and 6 and the preserved Ask snapshot; see `docs/validation.md`.
-7. Ask without a typed question: for Claude the mod puts the reference into the prompt box
-   and the user types there. Codex gets shared questions only through `prism_questions`
-   (`src/adapters/codex.rs` never fills a prompt). Decide how a reference-only ask reaches
-   the Codex user: for example the skill tells Codex to call `prism_questions` when the
-   user says they asked from Prism, or a Codex-side way to place the reference in the
-   prompt.
+7. **Closed (2026-11-13):** Ask and Explain show a selectable prompt with the exact shared
+   request ID; the user sends it in the publishing Codex conversation. The skill retrieves
+   its frozen snapshot and waits for the user's actual question on a reference-only Ask.
+   Explain is enabled on Codex tabs and waits for this explicit handoff, without claiming
+   automatic prompt insertion. Claude's mod delivery is unchanged.
 8. Restart Codex after installing the new binary so it loads the new tool schema
    (`prism_action` close/reopen/bookmark/unbookmark, `prism_publish` `lanes`) and skill
    text. The release binary was built and installed to `~/.local/bin/prism` on
    2026-11-13. `codex plugin add prism@prism-local --json` refreshed the stale cached
    plugin; its `.mcp.json` and skill now match the repository. Restart is still pending.
-9. Explain (`intent: "explain"` on a shared question; the app shows the explanation the
-   agent records with `prism_answer`) needs the Codex-side delivery of shared questions
-   from point 7: until then the Codex user has to ask Codex to retrieve it.
+9. **Closed (2026-11-13):** the user clicked Explain in the host app and sent its exact-ID
+   prompt here. Codex retrieved the request, recorded the explanation with `prism_answer`,
+   and the user confirmed it appeared in the app. See `docs/validation.md`.

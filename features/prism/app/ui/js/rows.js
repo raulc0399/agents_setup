@@ -201,6 +201,8 @@ export function questionsFor(questions, documentId, itemId) {
 
 /** The `intent` of an explain request, as `Intent::Explain` in prism-core. */
 export const EXPLAIN_INTENT = 'explain';
+/** Codex retrieves shared requests when the user sends their handoff prompt. */
+export const CODEX_AGENT = 'codex';
 /** How `ask_text` in prism-core's `ask.rs` starts an item's reference line and its quoted lines. */
 const REFERENCE_PREFIX = 'Item';
 const QUOTE_PREFIX = '> ';
@@ -213,7 +215,8 @@ export function askedQuestions(questions) {
 /**
  * How long an explain request on its way (shared or submitted, no answer) may wait before the
  * item says that no explanation arrived. Measured from its request ID, which the app makes
- * time-ordered (UUID v7); a request with another ID never times out.
+ * time-ordered (UUID v7); a request with another ID never times out. Codex's manual
+ * handoff waits for the user and does not time out.
  */
 export const EXPLAIN_TIMEOUT_MS = 10 * 60 * 1000;
 /** Outcomes that mean the request never reached the conversation. */
@@ -224,12 +227,14 @@ const V7_VERSION = '7';
 
 /**
  * What each state of an item's latest explain request shows: `badge` on its card (in capitals
- * on its box), `text` in the side pane. `waiting`: on its way; `prompt`: placed in the CLI
+ * on its box), `text` in the side pane. `shared`: waiting for the Codex handoff;
+ * `waiting`: on its way; `prompt`: placed in the CLI
  * prompt box because it could not be submitted; `failed`: not delivered; `lost`: no answer
  * before the conversation ended or EXPLAIN_TIMEOUT_MS passed; `done`: explained.
  */
 export const EXPLANATION_STATES = {
   waiting: { badge: 'explaining…', text: () => 'Explaining…' },
+  shared: { badge: 'shared', text: () => 'Waiting for you to send the prompt in Codex' },
   prompt: { badge: 'in prompt box', text: () => 'In the CLI prompt box: press Enter there' },
   failed: { badge: 'not delivered', text: (reason) => `Could not be delivered${reason ? `: ${reason}` : ''}; E asks again` },
   lost: { badge: 'not explained', text: () => 'No explanation arrived; E asks again' },
@@ -251,25 +256,29 @@ export function requestTime(id) {
  * replaces every older explanation. `ended`: the conversation ended; `now`: the time.
  * Null when it was never explained.
  */
-export function explanationOf(questions, { ended = false, now = Date.now() } = {}) {
+export function explanationOf(questions, { ended = false, now = Date.now(), agent = null } = {}) {
   const requests = questions.filter((question) => question.intent === EXPLAIN_INTENT);
   if (requests.length === 0) {
     return null;
   }
   const latest = requests[0];
   return {
-    status: latest.answer ? 'done' : requestStatus(latest, ended, now),
+    status: latest.answer ? 'done' : requestStatus(latest, ended, now, agent),
     reason: latest.outcome.reason ?? null,
+    request: latest,
     answered: requests.find((question) => question.answer) ?? null,
   };
 }
 
-function requestStatus(question, ended, now) {
+function requestStatus(question, ended, now, agent) {
   if (UNDELIVERED.has(question.outcome.state)) {
     return 'failed';
   }
   if (ended) {
     return 'lost';
+  }
+  if (agent === CODEX_AGENT && question.outcome.state === 'pending') {
+    return 'shared';
   }
   if (question.outcome.state === 'submitted') {
     return 'prompt';

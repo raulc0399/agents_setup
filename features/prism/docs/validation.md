@@ -72,6 +72,35 @@ Handover point 6 is closed. The user confirmed Codex had not restarted; point 8
 remains open until the final installed binary and refreshed skill are loaded in a
 new MCP process. This loop did not claim automatic Ask/Explain delivery.
 
+## Codex Ask and Explain handoff (2026-11-13)
+
+Handover points 7 and 9 use the explicit delivery route documented in
+`docs/codex-integration.md`: the app shows a selectable exact-request prompt,
+which the user sends in the publishing Codex conversation. No automatic prompt
+insertion or wakeup is claimed. The request and explanation stay in the bridge
+store; the panel reconstructs the handoff from shared questions after a reload.
+
+The user clicked Explain on item 3 of "Codex integration validation" and sent
+`Explain Prism request 01a1d672-599c-72df-9a01-2a1d2fea3b34.` in this conversation.
+Native `prism_questions` returned `intent: explain`, the exact item ID and its
+revision-6 snapshot. `prism_answer` recorded the explanation; a second retrieval
+returned it unchanged, and the user confirmed it was visible in the host app.
+The earlier ordinary Ask remained a reference-only request, with no recorded
+answer.
+
+UI regressions cover Codex Ask/Explain, selected quotes, distinct exact-ID prompts,
+reconstruction from shared state, answers replacing handoff instructions, and
+multi-item diagram selection without a focused item. Manual Explain waits beyond
+ten minutes and retains its arrival notice; ended Codex sessions clear that
+tracking. Claude retains its existing delivery and answer-arrival behavior,
+including an answer observed together with an ended session. The new enabled-Explain,
+selection, delayed-answer and Claude-preservation regressions each failed before
+their corresponding changes.
+
+`bash ui-tests/run.sh` passed all 11 suites on the final handoff implementation and
+generated its screenshots. A separate 1280x800 handoff preview was inspected:
+the exact-request prompts are selectable and wrap within the item panel.
+
 ## Automated checks
 
 From `features/prism/`, with the compiler environment in
