@@ -87,7 +87,7 @@
     <span class="chip">9 batches</span><span class="chip">3 gates</span><span class="chip">4 flows</span>
     <span class="chip">port 7717</span><span class="chip">Mac + Windows</span><span class="chip">unsigned builds</span>
     <span class="chip">tmux no longer required</span>
-    <span class="chip" id="progress">progress: all batches and follow-ups done (2026-11-13); Mac passes, builds, Codex open</span>
+    <span class="chip" id="progress">progress: all batches and follow-ups done (2026-11-13); Mac passes and builds open</span>
   </div>
 
   <div class="layout">
@@ -229,8 +229,8 @@ const DATA = {
     bullets: ["claude or codex, started by d_claude or d_codex in its own container.", "Identified by process ID and start time; tmux is no longer required (decision 2).", "Its prompt box receives ask quotes from the Claude mod."],
     artifacts: [] },
   plugin: { tag: "Batch 7.4, 9", tone: "blue", title: "Plugin",
-    bullets: ["Tools: publish, inspect, action, questions; answer is not used for now.", "The Claude mod polls pending questions and fills the prompt box.", "/prism reports the app connection instead of opening a pane.", "Codex-only changes go to the Codex agent."],
-    artifacts: ["plugins/claude/hooks/prism.js", "plugins/codex/", "docs/codex-handover.md"] },
+    bullets: ["Tools publish and inspect content; answer records explanations.", "The Claude mod polls pending questions and fills the prompt box.", "Codex prism_status reports the app connection; Ask and Explain use explicit handoffs.", "Codex integration and live validation are complete."],
+    artifacts: ["plugins/claude/hooks/prism.js", "plugins/codex/", "docs/codex-integration.md"] },
   bridge: { tag: "Batch 3", tone: "blue", title: "prism bridge",
     bullets: ["One per conversation; owns the store and every check.", "New: WebSocket client that dials out to the app, with reconnect.", "Sends hello and snapshot on connect, update after each committed change.", "Applies ask, action, undo from the app through the existing shared actions."],
     artifacts: ["src/bridge.rs", "src/applink.rs", "tests/applink.rs"] },
@@ -262,7 +262,7 @@ const DATA = {
     bullets: ["Probe: a minimal Tauri 2 app builds and opens on your Mac.", "Blocks batch 4."],
     artifacts: ["app/src-tauri/"] },
   g13: { tag: "Gate 1.3", tone: "amber", title: "Pairing file is visible",
-    bullets: ["Confirm the file shows up in a Claude container and in a Codex container.", "Blocks batch 3."],
+    bullets: ["Pairing file visibility verified in both Claude and Codex containers.", "Gate passed; Codex live app connection also verified."],
     artifacts: ["~/.claude/prism/app.json", "~/.codex/prism/app.json"] },
 };
 

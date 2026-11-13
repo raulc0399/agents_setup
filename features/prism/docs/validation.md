@@ -23,6 +23,24 @@ tests**, formatting, Clippy with warnings denied and the release build passed
 after the independent review fixes. The host's development toolchain is wiped on
 container restart; reinstall it per `docs/development-setup.md` first.
 
+## Codex MCP recovery (2026-11-13)
+
+On Codex 0.169.0, recreating the container removed `~/.local/bin/prism` while
+preserving the plugin in the mounted Codex home. The session log reported
+`MCP server startup failed server_name="prism"` with
+`No such file or directory (os error 2)`. Restoring the release binary made a
+standalone initialize/tools-list check pass, but the existing conversation still
+omitted the failed MCP client; `/mcp` inventory alone did not recover it.
+
+After the user was instructed to disable Prism in `/plugins`, wait, and enable
+it again, the native tools became available in this same conversation. A real
+`prism_status` call returned `state: "connected"`, `host: "host.docker.internal"`,
+`port: 7717`, `pairing_found: true`, and `error: null`. This closes the remaining
+handover point 8 without a CLI/container restart. The completed handover document
+was removed; installation and recovery instructions live in
+`plugins/codex/README.md`. Earlier pending-restart notes below describe the state
+at the time of those checks.
+
 ## Codex desktop pairing and environment (2026-11-13)
 
 Handover points 5 and 4 passed in the Codex container on branch `prism-app`, with

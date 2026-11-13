@@ -1,18 +1,40 @@
 # Prism for Codex
 
-Install the built `prism` binary on `PATH`, then register this directory using
-the installed Codex CLI:
+Start the Prism app on the host (`cargo tauri dev` in
+`features/prism/app/src-tauri`). Mount the host's `~/.codex` at the container's
+`~/.codex`, so the app's `prism/app.json` is readable there. The default app host
+is `host.docker.internal`; plain Linux Docker also needs
+`--add-host=host.docker.internal:host-gateway` and a reachable app listener.
+
+In a fresh container, install the build tools from
+[development-setup.md](../../docs/development-setup.md), then run from the
+repository root before starting Codex:
 
 ```sh
-codex plugin marketplace add /absolute/path/to/features/prism/plugins/codex
+cd features/prism
+cargo build --locked --release
+install -D -m 755 target/release/prism "$HOME/.local/bin/prism"
+export PATH="$HOME/.local/bin:$PATH"
+codex plugin marketplace add "$PWD/plugins/codex"
 codex plugin add prism@prism-local
+codex
 ```
+
+When recreating this container with the same project and Codex-home mounts, the
+plugin remains installed but `~/.local/bin/prism` is lost. If the current release
+binary remains in `features/prism/target/release` and matches the container's
+architecture, repeat only the `install` and `export` commands above before
+starting Codex. Put those commands in the container startup sequence to restore
+the binary on every creation; otherwise rebuild it first.
 
 Start `codex` normally and discuss your task. When needed, ask it to show the
 plan in Prism. The first tool call attaches that same conversation, and the Prism
 desktop app shows it in a tab; later calls reuse the attachment. No CLI restart
-is needed for attachment. After installing an updated binary or plugin, restart
-Codex to load its current tool schema and skill.
+is needed for attachment. If Codex already started without the binary, restore
+it, open `/plugins`, disable Prism, wait for completion, then enable it again.
+This reload recovered the failed MCP connection in the existing conversation on
+Codex 0.169.0. After updating the plugin, use the same reload to load its current
+tool schema and skill, then ask "Prism status" to verify the connection.
 
 Ask "Prism status", or invoke the Prism skill without a publication or retrieval
 request, to report the app link state through `prism_status`. It returns the

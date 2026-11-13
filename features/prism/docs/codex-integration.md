@@ -367,8 +367,12 @@ and last connection error. The skill uses it for "Prism status" or an invocation
 without a publication/retrieval request. This is a skill/tool equivalent of
 Claude's `/prism`, not a new native Codex slash command.
 
-The installed release advertises six tools, including `prism_status`. The current
-conversation still needs a restart to discover that tool.
+The installed release advertises six tools, including `prism_status`. On Codex
+0.169.0, restoring the binary and disabling then re-enabling Prism in `/plugins`
+recovered the failed MCP connection in the existing conversation. Its native
+`prism_status` call returned `connected`, pairing found, and no error. See
+`docs/validation.md` for the recovery evidence and `plugins/codex/README.md` for
+fresh-container installation.
 
 ### Unused adapter removal (2026-11-13)
 

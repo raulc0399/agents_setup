@@ -1,6 +1,6 @@
 # Prism desktop app: plan
 
-Status: all batches and the follow-ups below are implemented on branch `prism-app` (2026-11-13), not merged into `main`. Open: the manual passes on the Mac, builds on Mac and PC, and the Codex items in `docs/codex-handover.md`.
+Status: all batches and the follow-ups below are implemented on branch `prism-app` (2026-11-13), not merged into `main`. Open: the manual passes on the Mac and builds on Mac and PC. Codex integration and live validation are complete; see `docs/validation.md`.
 Diagram: [app-plan.html](app-plan.html), clickable; keep both files in step.
 
 ## Start here (handover)
@@ -13,7 +13,7 @@ Diagram: [app-plan.html](app-plan.html), clickable; keep both files in step.
   in `app/`: `host/` (listener, registry, arrangement; testable on Linux), `src-tauri/`
   (Tauri shell), `ui/` (plain HTML, CSS and JavaScript), `ui-tests/` (headless Chromium
   checks). Plugins: `plugins/claude/` (mod `hooks/prism.js`, `hooks/tools.json`, skill,
-  mod tests), `plugins/codex/` and `src/adapters/codex.rs` (Codex agent's area).
+  mod tests), `plugins/codex/` and `src/mcp.rs` (Codex integration).
 - **Build and test the bridge** (from `features/prism`, with `CARGO_BUILD_JOBS=2` in the
   container): `cargo fmt --all --check`,
   `cargo clippy --locked --workspace --all-targets -- -D warnings`,
@@ -54,14 +54,14 @@ Diagram: [app-plan.html](app-plan.html), clickable; keep both files in step.
   a file.
 - **Next steps**: the manual pass on the Mac (pinch zoom, line widths, arrow tips, split
   view, Explain and bookmarks in a real session), packaging builds per `app/README.md`,
-  merge of `prism-app` into `main`, and `docs/codex-handover.md` for the Codex agent.
+  and merge of `prism-app` into `main`. Codex setup is in `plugins/codex/README.md`.
   "Later" below lists ideas that were postponed.
 
 ## Progress
 
 | Batch | State | Note |
 | --- | --- | --- |
-| 1 Gates | **[done]** 1.1, 1.2, 1.3 (Claude half) passed | the Codex half of 1.3 is for the Codex agent to confirm |
+| 1 Gates | **[done]** 1.1, 1.2, 1.3 passed | pairing file visibility verified in both Claude and Codex containers |
 | 2 `prism-core` | **[done]** | protocol 3 (2 before bookmarks, 1 before documents could close): `hello` → `welcome` → `auth` → `snapshot`; see `prism-core/src/protocol.rs` |
 | 3 Bridge app link | **[done]** | `src/applink.rs`; commits noticed by polling SQLite `data_version`; legacy bindings report `bound_at_ms = 1` |
 | 4 App shell | **[done]**, Mac pass open | one review round; the fix round was committed without a second review pass (usage limit). Mac checklist: see `app/README.md` if present, else the batch 4 report in the session |
@@ -69,7 +69,7 @@ Diagram: [app-plan.html](app-plan.html), clickable; keep both files in step.
 | 6 Ask, answer, drop, undo | **[done]**, Mac pass open (text selection, ⌘-click, prompt round trip) | multi-item ask lists every item; questions ordered by `(selection.revision, request_id)` with UUID v7 ids |
 | 7 Remove terminal UI | **[done]**, real loop open | needs: install binary, `/exit`, `claude -c`, app running on the Mac; steps in `docs/validation.md` |
 | 8 Packaging | **[done]**, builds open | build on the Mac and the PC per `app/README.md`; install on a clean account |
-| 9.2 Codex handover | **[done]** | `docs/codex-handover.md` |
+| 9.2 Codex integration | **[done]** | `docs/codex-integration.md`, live results in `docs/validation.md` |
 
 Gate results (2026-11-09, from the `d_claude` container):
 
@@ -192,7 +192,7 @@ the Linux container.
 
 9. **Codex**
    9.1 The MCP path uses the same bridge and app link; nothing app-specific in the adapter.
-   9.2 Codex-only changes are listed in `docs/codex-handover.md` for the Codex agent. **[done]**
+   9.2 Codex integration and live validation are complete; see `docs/codex-integration.md` and `docs/validation.md`. **[done]**
 
 ## Follow-ups after the batches (2026-11-10)
 
