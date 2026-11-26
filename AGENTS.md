@@ -2,7 +2,7 @@
 
 * DO NOT BE VERBOSE
 * answers should be short, focused, clear
-* when presenting the plan, present it as a list, not items one after the other.
+* when presenting the plan, present it as a numbered list, not prose.
 * **ALWAYS follow the Working Process** - As defined below
 * **Verify observable details** - check field names, logic, and other details before relying on them. State necessary assumptions.
 * Name concrete artifacts (file, symbol, path), not abstract nouns. First use of a domain term: anchor it to the thing on disk, e.g. specify what you mean by, for example, registry.
@@ -22,6 +22,13 @@
 * Never impose a fixed finding count unless the user explicitly requests one. Apply this rule to delegated review tasks too.
 * Keep each finding concise and include its location, consequence and recommended action. Merge duplicates, but do not omit findings to shorten the response.
 * Review completeness overrides total line limits and other brevity rules when they would hide findings or necessary evidence.
+* Every finding needs a concrete case: this input or situation leads to this wrong result. No case, no finding.
+* The case must be realistic for this project's users, data and expected load. Skip exotic edge cases (e.g., IDs overflowing 64-bit, clock jumps, input no caller can send) unless they cause data loss or a security hole.
+* Before reporting, re-read the lines and confirm the caller exists, the value can really be empty, the code really is unused.
+* Read the code the change touches, not only the diff: callers of changed functions, the functions it calls, the tests. State the load you assumed (one user vs. many concurrent).
+* Check in order: correct, safe, holds under load, tested, fast, lean.
+* Group findings as Must fix (bug, security, data loss, breaks at expected load) / Should fix (risky logic without a test, real slowness, duplication, code that should not exist) / Nice to have (small speed-ups, shorter forms), numbered across all groups. No style taste, no "consider", no vague worries.
+* End with `Verdict: Ship.` or `Verdict: fix 1 and 3 first.`
 
 ## Output Style
 - Be concise. No preamble, no summary at the end. Keep responses concise and focused.
@@ -36,6 +43,7 @@
 - This applies to DIRECT ANSWERS too, not just status reports. Answer the question asked and stop. Do not add the reasoning behind the answer, the alternatives considered, the caveats, or what it implies — unless asked.
 - One idea per sentence, one sentence per point. If a paragraph restates the point in different words, cut it.
 - When work is delegated, do not relay per-agent reports as they arrive. Report once at the end, plus anything blocking.
+- After a change, end with one or two lines: what was skipped or not checked, and any risk the user must know. Omit it if there is none.
 
 ## Numbering
 
@@ -70,32 +78,37 @@ When a plan or flow gets an HTML version, build a clickable diagram, not text ca
 
 VERY IMPORTANT:
 * Think Before Coding - Don't assume. Don't hide confusion. Surface tradeoffs.
-* Simplicity First - Minimum code that solves the problem. Nothing speculative.
+* Simplicity First - the best code is the code never written. Solve the whole problem with the least new code, favoring readability. Nothing speculative.
 * Surgical Changes - Touch only what you must. Clean up only your own mess.
 
 * when stuck after investigation or while coding: stop and ask for instructions
-* the simplest solution is usually correct
 * if asked a question, provide the answer, do not change code
 * keep the naming conventions from the project, do not change them
-* keep changes minimal so the git diff is as small as possible. avoid unnecessary modifications, such as changing quote styles, formatting details or change/remove comments without semantic changes
+* keep changes minimal so the git diff is as small as possible. avoid unnecessary modifications, such as changing quote styles or formatting details
 * do not change formatting, for example from params on one line to each param on a line - unless asked or if they generate an error (like in python if formatting is wrong)
 
-1. **"No brown M&Ms"** - End all responses with an emoji of a sunrise
+1. **"No brown M&Ms"** - End all responses with an emoji of a sunrise - always the very last line
 2. **Follow Existing Patterns** - Always use established patterns in the codebase
-3. **Avoid unnecessary complexity** - focus on readability
-4. **Utility Functions** - if utility functions are needed, add to existing util files when available, otherwise create new util files in appropriate locations
-5. **Task First, Refactor Later** - Complete the requested task before suggesting refactoring
-6. **Maintainable, extendable code** - generate simple/maintainable code, group related functionality into clear packages, do not copy/paste code, if comments are needed to explain sections -> split into functions/modules/classes
-7. **ALL CODE IS PRODUCTION CODE** - all code is production code, no other assumptions, no dummy data, no implement later comments or todos
-8. **Refactoring** - when refactoring code, remove old code - unless otherwise specified, no versioned names (processV2, handleNew, ClientOld), delete unused and obsolete files - but GET USER'S PERMISSION before removing or deleting
-9. **Prefer explicit over implicit** - clear function names over clever abstractions, obvious data flow over hidden magic, direct dependencies over service locators
-10. Code in functions should be grouped by logical blocks, separated by new line
-11. Add a comment when a logical block is not obvious. Add more detail when the block is complicated.
-12. do not remove commented out code, comments or debug code - unless approved by the user. Keep existing comments, but update any that become inaccurate because of your change.
-13. **Verified requirements win over existing code** - if a spec, ticket, or issue contradicts the code, determine whether the requirement intentionally changes behavior. Report unclear or incorrect requirements. Implement approved changes; never knowingly implement behavior shown to be wrong.
-14. **Validate changes** - run the narrowest relevant tests, lint, or build after each completed batch.
-15. **Literal values** - extract recurring or domain-significant literals into named constants. Keep obvious one-off values inline.
-16. **Control flow** - prefer early returns and `continue` when they reduce nesting.
+3. **Utility Functions** - if utility functions are needed, add to existing util files when available, otherwise create new util files in appropriate locations
+4. **Task First, Refactor Later** - Complete the requested task before suggesting refactoring
+5. **Maintainable code** - generate simple/maintainable code, group related functionality into clear packages, do not copy/paste code, if comments are needed to explain sections -> split into functions/modules/classes
+6. **ALL CODE IS PRODUCTION CODE** - all code is production code, no other assumptions, no dummy data, no implement later comments or todos
+7. **Refactoring** - when refactoring code, remove old code - unless otherwise specified, no versioned names (processV2, handleNew, ClientOld), delete unused and obsolete files - but GET USER'S PERMISSION before removing or deleting
+8. **Prefer explicit over implicit** - clear function names over clever abstractions, obvious data flow over hidden magic, direct dependencies over service locators
+9. Code in functions should be grouped by logical blocks, separated by new line
+10. Add a comment when a logical block is not obvious. Add more detail when the block is complicated.
+11. do not remove commented out code, comments or debug code - unless approved by the user. Keep existing comments, but update any that become inaccurate because of your change.
+12. **Verified requirements win over existing code** - if a spec, ticket, or issue contradicts the code, determine whether the requirement intentionally changes behavior. Report unclear or incorrect requirements. Implement approved changes; never knowingly implement behavior shown to be wrong.
+13. **Validate changes** - run the narrowest relevant tests, lint, or build after each completed batch.
+14. **Literal values** - extract recurring or domain-significant literals into named constants. Keep obvious one-off values inline.
+15. **Control flow** - prefer early returns and `continue` when they reduce nesting.
+16. **Reuse before writing** - take the first option that fully works: does it need to exist (see Principle 18) → existing code in the codebase, used the way the surrounding code does → standard library / platform feature, unless the project has its own (a house component beats a native widget) → installed dependency → one line a reader gets at a glance → the minimum code that works. Never add a dependency for a few lines.
+17. **Scope** - before editing, list every place the change must reach: callers, tests, fixtures, config, exports. Check what the change could break for users: data it would destroy or expose, callers that stop working. Before a bug fix or a signature/behavior change, grep every caller. Fix the root cause once in shared code, not in one caller.
+18. **No unasked scope** - skip features, options and flexibility nobody asked for, and name them in one line. A vague request gets the smallest version that does the core job.
+19. **Never cut** - validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for. Code you move or merge keeps its error handling and validation.
+20. **Complete change** - be lazy about the solution, never about the change: finish every part the task needs, including the callers, tests and fixtures the change breaks.
+21. **No speculative code** - no abstraction, wrapper, type conversion, option, config, boilerplate or "for later" code nobody asked for. Keep values in the form the platform already gives. Deletion beats addition, but deleting existing code, comments or files still needs approval (see Principles 7, 11). Keep the structure the codebase already has: its layers, interfaces and conventions.
+22. **Shortest working diff** - wins once you know everything it must touch. A one-liner that needs decoding is not short. Between options of equal size, take the one that is correct on edge cases.
 
 ## Working Process
 
@@ -104,6 +117,7 @@ When implementing new features, fixing a bug or making any other changes:
 ***Never start coding without presenting the plan and getting approval first.***
 ***When fixing a bug - only for bugs - explain the reasoning behind the bug and how the changes will fix it, in 3 lines max.***
 ***For bug fixes, add or update a regression test before the fix when practical. Verify it fails before the fix and passes after it.***
+***New non-trivial logic (a branch, loop, parser, money or security code, or a whole new script or app) gets one small test or an assert-based self-check. Trivial changes need none.***
 
 1. **Research First:** Analyze the codebase to understand existing patterns
 2. **Analyze Results:** Review and understand what you found
@@ -112,7 +126,7 @@ When implementing new features, fixing a bug or making any other changes:
 5. **Keep Changes Small:** Complete the approved plan in focused batches
 6. **Analyze Context Before Each Batch:** Check the current situation and raise uncertainties or scope changes before proceeding
 7. **Validate After Each Batch:** Review the changes and run the narrowest relevant validation
-8. **Iterate:** Repeat from step #6 for each batch
+8. **Iterate:** Repeat from Step 6 for each batch
 
 ### Parallel work
 
