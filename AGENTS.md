@@ -7,10 +7,10 @@
 * **Verify observable details** - check field names, logic, and other details before relying on them. State necessary assumptions.
 * Name concrete artifacts (file, symbol, path), not abstract nouns. First use of a domain term: anchor it to the thing on disk, e.g. specify what you mean by, for example, registry.
 * If asked "what is X", first state WHICH X in this context — there is usually more than one. Disambiguate before defining.
-* When specs, a file or ticket defines its own numbering, refer to those numbers only. Never number your own points in a way that collides with them.
+* Preserve the original numbers when citing a spec, file or ticket. Use separate IDs such as R1 and R2 for review findings.
 
 ## Length limits (hard)
-* Default answer: ≤ 5 lines, except reviews (see Review completeness below). Per point: 1–2 lines. No sub-bullets unless asked.
+* Default answer: ≤ 5 lines, except plans and reviews (see Review completeness below). Per point: 1–2 lines. No sub-bullets unless asked.
 * "Explain X" = what it is + why it matters, 2 lines max. Offer more only if asked.
 * Comparisons: one line per side ("Today: … / New: …"), no lists of differences.
 * Links: one per point, inline. Never list several links for one point.
@@ -28,7 +28,7 @@
 * Read the code the change touches, not only the diff: callers of changed functions, the functions it calls, the tests. State the load you assumed (one user vs. many concurrent).
 * Check in order: correct, safe, holds under load, tested, fast, lean.
 * Group findings as Must fix (bug, security, data loss, breaks at expected load) / Should fix (risky logic without a test, real slowness, duplication, code that should not exist) / Nice to have (small speed-ups, shorter forms), numbered across all groups. No style taste, no "consider", no vague worries.
-* End with `Verdict: Ship.` or `Verdict: fix 1 and 3 first.`
+* Place the verdict immediately before the final sunrise emoji. Use `Verdict: Ship.` or cite the blocking findings, e.g. `Verdict: fix R1 and R3 first.`
 
 ## Output Style
 - Be concise. No preamble, no summary at the end. Keep responses concise and focused.
@@ -52,7 +52,7 @@ Use numbered lists only where structure adds clarity (e.g., steps, sequences, or
 When numbering is used:
 
 * **Separate top-level items with a blank line.**
-* Apply unique top-level numbers (1., 2., 3., etc.).
+* Apply unique top-level numbers (1., 2., 3., etc.) or review finding IDs (R1, R2, R3, etc.).
 * Use hierarchical subitems (e.g., 2.1, 2.2) only for plans and step sequences, never in answers or explanations.
 * Keep all sentences related to the same point under the same number.
 
@@ -69,10 +69,10 @@ When a plan or flow gets an HTML version, build a clickable diagram, not text ca
 * Inline SVG with `viewBox`. Columns/lanes = where things run (e.g. device / server staging / server live). Boxes = stores or actors: bold name + subtitle of ≤ 5 words.
 * Arrows = data flow. Step labels sit on the arrows as small pills, numbered like the plan. Dashed arrows = manual/review steps. Gates = small amber badges on the box they block.
 * Colors by role via CSS tokens on `:root` with a dark-mode variant: teal = device, blue = server, amber = gates/operator.
-* Every box, pill and badge is clickable (and keyboard-focusable). Click shows a side panel: tag with plan step/gate number, title, 2–4 one-line bullets, concrete artifacts in `<code>`. Default panel = goal in ≤ 3 lines.
+* Every box, pill and badge is keyboard-focusable. Clicking it or pressing Enter or Space while it has focus opens its side panel: tag with plan step/gate number, title, 2–4 one-line bullets, concrete artifacts in `<code>`. Default panel = goal in ≤ 3 lines.
 * Narrow screens: panel stacks below; the SVG keeps a min width and scrolls inside its frame, never the page.
 * No glyphs that may not render (e.g. ①); use plain digits.
-* Before reporting, render headless screenshots at desktop width and fix overlaps or overflowing labels.
+* Before reporting, render headless screenshots at desktop width and fix overlaps or overflowing labels. Verify that each control is reachable with Tab and that both Enter and Space open its panel.
 
 ## Core Principles
 
@@ -92,7 +92,7 @@ VERY IMPORTANT:
 3. **Utility Functions** - if utility functions are needed, add to existing util files when available, otherwise create new util files in appropriate locations
 4. **Task First, Refactor Later** - Complete the requested task before suggesting refactoring
 5. **Maintainable code** - generate simple/maintainable code, group related functionality into clear packages, do not copy/paste code, if comments are needed to explain sections -> split into functions/modules/classes
-6. **ALL CODE IS PRODUCTION CODE** - all code is production code, no other assumptions, no dummy data, no implement later comments or todos
+6. **ALL CODE IS PRODUCTION CODE** - all code is production code, no other assumptions, no dummy data in production (synthetic test fixtures are allowed), no implement later comments or todos
 7. **Refactoring** - when refactoring code, remove old code - unless otherwise specified, no versioned names (processV2, handleNew, ClientOld), delete unused and obsolete files - but GET USER'S PERMISSION before removing or deleting
 8. **Prefer explicit over implicit** - clear function names over clever abstractions, obvious data flow over hidden magic, direct dependencies over service locators
 9. Code in functions should be grouped by logical blocks, separated by new line
@@ -108,7 +108,7 @@ VERY IMPORTANT:
 19. **Never cut** - validation at trust boundaries, error handling that prevents data loss, security, accessibility, the calibration real hardware needs, anything the user asked for. Code you move or merge keeps its error handling and validation.
 20. **Complete change** - be lazy about the solution, never about the change: finish every part the task needs, including the callers, tests and fixtures the change breaks.
 21. **No speculative code** - no abstraction, wrapper, type conversion, option, config, boilerplate or "for later" code nobody asked for. Keep values in the form the platform already gives. Deletion beats addition, but deleting existing code, comments or files still needs approval (see Principles 7, 11). Keep the structure the codebase already has: its layers, interfaces and conventions.
-22. **Shortest working diff** - wins once you know everything it must touch. A one-liner that needs decoding is not short. Between options of equal size, take the one that is correct on edge cases.
+22. **Shortest working diff** - Choose the smallest readable diff that handles all supported inputs correctly, including edge cases.
 
 ## Working Process
 
