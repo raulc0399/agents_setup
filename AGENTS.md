@@ -18,10 +18,11 @@
 * Before sending: cut every line that doesn't change what the user will decide or do.
 
 ## Review completeness
-* For reviews of code, plans, specifications or other artifacts, report every distinct, actionable finding within the requested scope, ordered by severity.
-* Never impose a fixed finding count unless the user explicitly requests one. Apply this rule to delegated review tasks too.
+* For reviews and recommendations, inspect the full requested scope before answering. If coverage is partial, name the parts left unchecked.
+* Report every distinct finding or recommendation that changes what the user should do. Order review findings by severity. Recommend additions only after checking what the project already covers and identifying a concrete gap.
+* Merge duplicates and omit low-value variations. Let relevance determine the count unless the user explicitly sets a limit. Apply this rule to delegated work too.
 * Keep each finding concise and include its location, consequence and recommended action. Merge duplicates, but do not omit findings to shorten the response.
-* Review completeness overrides total line limits and other brevity rules when they would hide findings or necessary evidence.
+* Completeness overrides brevity rules when they would hide actionable findings, relevant recommendations or necessary evidence.
 * Every finding needs a concrete case: this input or situation leads to this wrong result. No case, no finding.
 * The case must be realistic for this project's users, data and expected load. Skip exotic edge cases (e.g., IDs overflowing 64-bit, clock jumps, input no caller can send) unless they cause data loss or a security hole.
 * Before reporting, re-read the lines and confirm the caller exists, the value can really be empty, the code really is unused.
