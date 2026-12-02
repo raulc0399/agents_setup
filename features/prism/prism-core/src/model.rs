@@ -69,7 +69,8 @@ pub struct Element {
     pub kind: ElementKind,
     pub source: Option<String>,
     /// Position in the document's publication sequence (see `Document::positions`), given at
-    /// the element's first publication and kept by every later one.
+    /// the element's first publication and kept by every later one; only a reorder gives the
+    /// element the position of another element.
     #[serde(default)]
     pub order: u64,
     /// Revision that first published it, kept by every later change; `None` when stored before
@@ -175,9 +176,10 @@ pub struct Document {
 impl Document {
     /// Every record's position in the document's one publication sequence: elements, then
     /// relationships, then groups of a first publication, each in request order; whatever a
-    /// later publication adds goes after the highest position. A relationship or group stored
-    /// before it had a position gets one after the highest stored position, relationships
-    /// before groups, each by ID, so such a document keeps the numbering it always showed.
+    /// later publication adds goes after the highest position, and a reorder exchanges positions
+    /// among elements only. A relationship or group stored before it had a position gets one
+    /// after the highest stored position, relationships before groups, each by ID, so such a
+    /// document keeps the numbering it always showed.
     pub fn positions(&self) -> BTreeMap<Id, u64> {
         let stored = self
             .elements

@@ -2,8 +2,8 @@
 // ordinary ask fills the prompt box, an explain request is submitted as a prompt of its own and
 // falls back to the prompt box when the submission is refused or fails. The bridge is faked
 // behind `$.process.run`, `$.fs.read` and `$.http.fetch`; the poll runs on a mocked clock.
-// The last two tests are tool calls instead: what a `mcp__prism__patch` and a
-// `mcp__prism__inspect` call send to the bridge.
+// The last three tests are tool calls instead: what a `mcp__prism__patch`, a
+// `mcp__prism__inspect` and a `mcp__prism__reorder` call send to the bridge.
 import { expect, mock, test } from 'claude-code/testing'
 
 const SESSION = '6f1c2a9e-3b7d-4e51-9a0c-2d4e8f6b1a37'
@@ -165,4 +165,15 @@ test('an inspect tool call reaches the bridge as `inspect` with its read options
   // Identity and publish fields are not in the inspect schema, so they never travel.
   await $.tool.call({ tool: 'mcp__prism__inspect', document_id, outline: true, only: 'groups', ids, thread_id: SESSION, title: 'Document' })
   expect(bridge.calls.at(-1)).toEqual({ method: 'inspect', params: { document_id, outline: true, only: 'groups', ids } })
+})
+
+test('a reorder tool call reaches the bridge as `reorder` with only the schema fields', async ($, on) => {
+  const bridge = fakeBridge(on, [])
+  await attach($)
+  const document_id = '019a4e20-0000-7000-8000-000000000020'
+  const ids = ['019a4e20-0000-7000-8000-000000000022', '019a4e20-0000-7000-8000-000000000021']
+
+  // Identity and publish fields are not in the reorder schema, so they never travel.
+  await $.tool.call({ tool: 'mcp__prism__reorder', document_id, expected_revision: 3, ids, thread_id: SESSION, request_id: document_id, elements: [] })
+  expect(bridge.calls.at(-1)).toEqual({ method: 'reorder', params: { document_id, expected_revision: 3, ids } })
 })

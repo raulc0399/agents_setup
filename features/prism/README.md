@@ -63,9 +63,9 @@ claude plugin list
 ```
 
 The package bundles the native mod `hooks/prism.js` (tools
-`mcp__prism__publish`, `mcp__prism__patch`, `mcp__prism__inspect`,
-`mcp__prism__action`, `mcp__prism__questions`, `mcp__prism__answer` and the
-`/prism` command) and the
+`mcp__prism__publish`, `mcp__prism__patch`, `mcp__prism__reorder`,
+`mcp__prism__inspect`, `mcp__prism__action`, `mcp__prism__questions`,
+`mcp__prism__answer` and the `/prism` command) and the
 `prism-workspace` skill. The mod polls shared questions every second and places
 new ones in the prompt box. Installed mods activate in new sessions without `--plugin-dir`. See
 [plugins/claude/README.md](plugins/claude/README.md) and
@@ -115,7 +115,10 @@ that conflict with later changes instead of overwriting them. Every element,
 relationship and group keeps the position of its first publication: what a later
 publication adds goes after the last item and nothing existing moves, so neither a
 publication nor a drop changes an item's number (hide and the filter number only
-what the tab shows). Documents stored before keep the numbering they showed.
+what the tab shows). Only a reorder, which the CLI makes when asked to sort or
+renumber a list, moves elements: the listed ones take the positions they hold, in
+the given order; relationships and groups never move. Documents stored before keep
+the numbering they showed.
 
 In the app, the list shows one card per item; the focused card expands with its
 text, its questions and the actions ask, accept and drop. **Ask** shares the focused

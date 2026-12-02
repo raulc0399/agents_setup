@@ -69,7 +69,7 @@ fn protocol_negotiation_and_notifications_are_compatible() {
         assert_eq!(response["result"]["protocolVersion"], version);
     }
     assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
-    assert_eq!(tools()["tools"].as_array().unwrap().len(), 7);
+    assert_eq!(tools()["tools"].as_array().unwrap().len(), 8);
     for name in ["prism_inspect", "prism_questions", "prism_status"] {
         assert!(operation(name, json!({})).is_ok());
     }
@@ -252,6 +252,80 @@ fn inspect_takes_the_read_options_without_identity_arguments() {
         assert!(
             operation("prism_inspect", arguments).is_err(),
             "{key}: {value}"
+        );
+    }
+}
+
+#[test]
+fn reorder_takes_the_revision_and_element_ids_without_identity_arguments() {
+    let tools = tools();
+    let reorder = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "prism_reorder")
+        .unwrap();
+    let schema = &reorder["inputSchema"];
+    assert_eq!(
+        schema["required"],
+        json!(["document_id", "expected_revision", "ids"])
+    );
+    assert_eq!(schema["additionalProperties"], false);
+    let ids = &schema["properties"]["ids"];
+    assert_eq!(
+        (&ids["minItems"], &ids["maxItems"], &ids["uniqueItems"]),
+        (&json!(2), &json!(2000), &json!(true))
+    );
+
+    let document = Uuid::new_v4();
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    let arguments =
+        |ids: Value| json!({"document_id": document, "expected_revision": 3, "ids": ids});
+    let prism::bridge::Operation::Reorder(request) =
+        operation("prism_reorder", arguments(json!([second, first]))).unwrap()
+    else {
+        panic!("prism_reorder is the reorder operation");
+    };
+    assert_eq!(
+        (request.document_id, request.expected_revision),
+        (document, 3)
+    );
+    assert_eq!(request.ids, vec![second, first]);
+
+    let valid = json!([second, first]);
+    for (key, value) in [
+        ("thread_id", json!(Uuid::new_v4())),
+        ("binding", json!("/tmp/binding.json")),
+        ("request_id", json!(Uuid::new_v4())),
+        ("elements", json!([])),
+        ("relationships", json!([])),
+    ] {
+        let mut arguments = arguments(valid.clone());
+        arguments[key] = value;
+        assert!(operation("prism_reorder", arguments).is_err(), "{key}");
+    }
+    for ids in [
+        json!([{"id": first}, {"id": second}]),
+        json!([first, "not an ID"]),
+        json!([first, null]),
+        json!(first),
+    ] {
+        assert!(
+            operation("prism_reorder", arguments(ids.clone())).is_err(),
+            "{ids}"
+        );
+    }
+    for arguments in [
+        json!({"document_id": document, "ids": valid}),
+        json!({"document_id": null, "expected_revision": 3, "ids": valid}),
+        json!({"document_id": document, "expected_revision": null, "ids": valid}),
+        json!({"document_id": document, "expected_revision": -1, "ids": valid}),
+        json!({"document_id": document, "expected_revision": 3}),
+        json!({}),
+    ] {
+        assert!(
+            operation("prism_reorder", arguments.clone()).is_err(),
+            "{arguments}"
         );
     }
 }

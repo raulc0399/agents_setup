@@ -1,7 +1,7 @@
 [
   {
     "name": "publish",
-    "description": "Publish or revise requested visual content in Prism for this Claude conversation; the Prism app shows it. Use fresh UUIDs only for new content; reuse returned IDs and expected revision for updates. Omitted records remain unchanged. Every element, relationship and group keeps the position of its first publication: what a publish adds goes after the last record, and nothing existing moves. Diagrams number arrows in that order and never renumber them, so list relationships in the order the data flows; when a flow changes in the middle, publish the diagram as a new document instead of adding a mid-flow arrow. For a diagram keep to at most 7 boxes, 9 arrows and 3 lanes per document; lanes are laid out as rows or columns automatically. Retrying the same request ID requires the identical payload.",
+    "description": "Publish or revise requested visual content in Prism for this Claude conversation; the Prism app shows it. Use fresh UUIDs only for new content; reuse returned IDs and expected revision for updates. Omitted records remain unchanged. Every element, relationship and group keeps the position of its first publication: what a publish adds goes after the last record, and nothing existing moves; only mcp__prism__reorder moves elements. Diagrams number arrows in that order and never renumber them, so list relationships in the order the data flows; when a flow changes in the middle, publish the diagram as a new document instead of adding a mid-flow arrow. For a diagram keep to at most 7 boxes, 9 arrows and 3 lanes per document; lanes are laid out as rows or columns automatically. Retrying the same request ID requires the identical payload.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -236,6 +236,39 @@
         "document_id",
         "expected_revision",
         "elements"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "reorder",
+    "description": "Move elements of a document's list: the listed elements take, in the given order, the positions they hold now, so listing every element sorts the whole list. Elements not listed, relationships (a diagram's arrow numbers) and groups keep their list positions; in a diagram the boxes and the order of the lanes follow the elements' new order. expected_revision is the document's current revision. Only element IDs are accepted, dropped elements included; one refused ID refuses the whole call. The item numbers the user sees change, so reorder only when the user asks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "minItems": 2,
+          "maxItems": 2000,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "document_id",
+        "expected_revision",
+        "ids"
       ],
       "additionalProperties": false
     }

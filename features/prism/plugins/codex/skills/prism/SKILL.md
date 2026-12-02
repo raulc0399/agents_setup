@@ -30,6 +30,12 @@ exception) or open another agent conversation.
 - Every element, relationship and group keeps the number of its first
   publication: what a publish adds goes after the last item and nothing
   existing moves, dropped items included, so the user's item numbers stay valid.
+- Only `prism_reorder` moves elements: use it to sort or renumber a list's
+  elements in the same document, no new document needed. The listed elements
+  take the positions they hold now, in the given order. It changes the item
+  numbers the user has seen, so call it only when the user asks. Relationships
+  (arrow numbers in diagrams) and groups keep their list positions; in a
+  diagram the boxes and the order of the lanes follow the elements' new order.
 - List relationships strictly in the order the data flows: step 1 is the first
   thing that happens, and diagrams number arrows in publication order and never
   renumber them. When a flow changes in the middle, publish the diagram as a new

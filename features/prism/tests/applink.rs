@@ -1,5 +1,7 @@
 //! The bridge's link to the desktop app, against a fake app listening in this process.
-use prism::actions::{ElementInput, ElementPatch, PatchRequest, PrepareQuestion, PublishRequest};
+use prism::actions::{
+    ElementInput, ElementPatch, PatchRequest, PrepareQuestion, PublishRequest, ReorderRequest,
+};
 use prism::applink::{AppLink, LinkConfig, LinkState};
 use prism::bridge::{
     ActionParams, AnswerParams, BridgeClient, LifecycleEvent, Operation, PendingParams,
@@ -727,6 +729,47 @@ fn a_patch_from_the_tools_arrives_as_an_update() {
     assert_eq!((documents[0].id, documents[0].revision), (document, 2));
     assert_eq!(documents[0].elements[&element].title, "Renamed");
     assert_eq!(documents[0].elements[&element].body, "Body");
+    fixture.stop(bridge, socket);
+}
+
+#[test]
+fn a_reorder_from_the_tools_arrives_as_an_update() {
+    let fixture = Fixture::new();
+    let bridge = fixture.start_bridge();
+    let (mut socket, ..) = fixture.connect();
+    let (document, first) = fixture.publish("Published");
+    update(&mut socket);
+    let second = Id::new_v4();
+    fixture.call(Operation::Publish(PublishRequest {
+        request_id: Id::new_v4(),
+        document_id: Some(document),
+        expected_revision: Some(1),
+        title: "Published".into(),
+        elements: vec![ElementInput {
+            id: second,
+            title: "Second".into(),
+            body: "Body".into(),
+            kind: ElementKind::Text,
+            source: None,
+        }],
+        relationships: vec![],
+        groups: vec![],
+        lanes: None,
+    }));
+    let (documents, _) = update(&mut socket);
+    assert_eq!(documents[0].list_order(), vec![first, second]);
+
+    let reordered = fixture.call(Operation::Reorder(ReorderRequest {
+        document_id: document,
+        expected_revision: 2,
+        ids: vec![second, first],
+    }));
+    assert_eq!(reordered["data"]["revision"], 3);
+    let (documents, _) = update(&mut socket);
+    assert_eq!((documents[0].id, documents[0].revision), (document, 3));
+    assert_eq!(documents[0].list_order(), vec![second, first]);
+    assert_eq!(documents[0].elements[&first].title, "Node");
+    assert_eq!(documents[0].elements[&first].semantic_revision, 1);
     fixture.stop(bridge, socket);
 }
 

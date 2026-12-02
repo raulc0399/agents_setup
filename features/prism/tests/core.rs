@@ -2360,3 +2360,349 @@ fn patching_a_closed_document_reopens_it_and_consumes_the_close_undo() {
     assert_eq!(undone.elements[&ids[1]].title, "Renamed");
     assert!(!store.is_closed(workspace, document).unwrap());
 }
+
+fn reorder(document: Id, revision: u64, ids: Vec<Id>) -> ReorderRequest {
+    ReorderRequest {
+        document_id: document,
+        expected_revision: revision,
+        ids,
+    }
+}
+
+/// Four steps at positions 0 to 3, then a link and a group, at revision 1: the document and
+/// the steps' IDs, then the link's and the group's.
+fn four_steps(store: &mut Store, workspace: Id) -> (Id, Vec<Id>, Id, Id) {
+    let mut request = publication();
+    request.elements = ["A", "B", "C", "D"]
+        .into_iter()
+        .map(element_input)
+        .collect();
+    let ids: Vec<Id> = request.elements.iter().map(|item| item.id).collect();
+    request.relationships = vec![link_input(ids[0], ids[1])];
+    request.groups[0].members = ids.iter().copied().collect();
+    let result = store.publish(workspace, &request).unwrap();
+    let (link, group) = (request.relationships[0].id, request.groups[0].id);
+    (result.document_id, ids, link, group)
+}
+
+/// The positions of the elements `ids`, in that order.
+fn orders(document: &Document, ids: &[Id]) -> Vec<u64> {
+    ids.iter().map(|id| document.elements[id].order).collect()
+}
+
+#[test]
+fn a_reorder_listing_every_element_sorts_the_whole_list() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, link, group) = four_steps(&mut store, workspace);
+    let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3]);
+    store
+        .apply(
+            workspace,
+            document,
+            1,
+            &ContentAction::Accept { ids: vec![a] },
+        )
+        .unwrap();
+    store
+        .apply(workspace, document, 2, &bookmark(vec![c], None))
+        .unwrap();
+    let before = store.document(workspace, document).unwrap();
+    assert_eq!(before.list_order(), vec![a, b, c, d, link, group]);
+
+    let sorted = vec![c, a, d, b];
+    let result = store
+        .reorder(workspace, &reorder(document, 3, sorted.clone()))
+        .unwrap();
+    assert_eq!(
+        result,
+        ReorderResult {
+            document_id: document,
+            revision: 4,
+            element_ids: sorted.clone(),
+        }
+    );
+
+    // Only the elements' positions and the document revision differ: content, semantic and
+    // accepted revisions, the link, the group and the bookmark are as before.
+    let mut expected = before.clone();
+    expected.revision = 4;
+    for (position, id) in sorted.iter().enumerate() {
+        expected.elements.get_mut(id).unwrap().order = position as u64;
+    }
+    let after = store.document(workspace, document).unwrap();
+    assert_eq!(after, expected);
+    assert_eq!(after.list_order(), vec![c, a, d, b, link, group]);
+    assert_eq!(after.elements[&a].accepted_revision, Some(1));
+    for id in &ids {
+        assert_eq!(after.elements[id].semantic_revision, 1);
+        assert_eq!(after.elements[id].created_revision, Some(1));
+    }
+}
+
+#[test]
+fn a_reorder_of_some_elements_exchanges_only_the_positions_they_hold() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, link, group) = four_steps(&mut store, workspace);
+    let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3]);
+    let before = store.document(workspace, document).unwrap();
+    assert_eq!(orders(&before, &ids), vec![0, 1, 2, 3]);
+
+    // B and D hold positions 1 and 3: D, listed first, takes 1 and B takes 3.
+    store
+        .reorder(workspace, &reorder(document, 1, vec![d, b]))
+        .unwrap();
+    let after = store.document(workspace, document).unwrap();
+    assert_eq!(orders(&after, &ids), vec![0, 3, 2, 1]);
+    assert_eq!(after.list_order(), vec![a, d, c, b, link, group]);
+    assert_eq!(after.relationships, before.relationships);
+    assert_eq!(after.groups, before.groups);
+
+    // A later publish revising B and adding E keeps the positions and adds after the last record.
+    let new = element_input("E");
+    let revised = ElementInput {
+        id: b,
+        body: "Revised".into(),
+        ..element_input("B")
+    };
+    let mut added = publication();
+    added.document_id = Some(document);
+    added.expected_revision = Some(2);
+    added.elements = vec![new.clone(), revised];
+    added.relationships.clear();
+    added.groups.clear();
+    store.publish(workspace, &added).unwrap();
+    assert_eq!(
+        numbered(&store, workspace, document),
+        vec![a, d, c, b, link, group, new.id]
+    );
+}
+
+#[test]
+fn a_reorder_moves_archived_elements_too() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, link, group) = four_steps(&mut store, workspace);
+    let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3]);
+    store
+        .apply(
+            workspace,
+            document,
+            1,
+            &ContentAction::Archive { ids: vec![c] },
+        )
+        .unwrap();
+
+    // A dropped item keeps showing in the list with a number, so it can be listed.
+    store
+        .reorder(workspace, &reorder(document, 2, vec![c, a]))
+        .unwrap();
+    let after = store.document(workspace, document).unwrap();
+    assert_eq!(after.list_order(), vec![c, b, a, d, link, group]);
+    assert!(after.elements[&c].archived);
+    assert!(!after.elements[&a].archived);
+}
+
+#[test]
+fn a_refused_reorder_leaves_the_document_unchanged() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, link, group) = four_steps(&mut store, workspace);
+    let before = store.document(workspace, document).unwrap();
+    let refused = |store: &mut Store, document_id: Id, revision: u64, listed: Vec<Id>| {
+        let error = store
+            .reorder(workspace, &reorder(document_id, revision, listed))
+            .unwrap_err();
+        assert_eq!(store.document(workspace, document).unwrap(), before);
+        error
+    };
+
+    // Each refused list first names two elements in a new order, which must not move.
+    for missing in [link, group, Id::new_v4()] {
+        assert!(matches!(
+            refused(&mut store, document, 1, vec![ids[1], ids[0], missing]),
+            Error::NotFound(what) if what == "element"
+        ));
+    }
+    assert!(matches!(
+        refused(&mut store, document, 1, vec![ids[1], ids[0], ids[1]]),
+        Error::Invalid(message) if message == "duplicate input ID"
+    ));
+    let too_many = (0..=MAX_ELEMENTS).map(|_| Id::new_v4()).collect();
+    for listed in [vec![], vec![ids[1]], too_many] {
+        assert!(matches!(
+            refused(&mut store, document, 1, listed),
+            Error::Invalid(message) if message.starts_with("a reorder names 2 to")
+        ));
+    }
+    assert!(matches!(
+        refused(&mut store, document, 0, vec![ids[1], ids[0]]),
+        Error::Conflict { current: 1 }
+    ));
+    assert!(matches!(
+        refused(&mut store, Id::new_v4(), 1, vec![ids[1], ids[0]]),
+        Error::NotFound(what) if what == "document"
+    ));
+    let other = store.workspace(&key("thread-2")).unwrap().id;
+    assert!(matches!(
+        store.reorder(other, &reorder(document, 1, vec![ids[1], ids[0]])),
+        Err(Error::NotFound(what)) if what == "document"
+    ));
+    assert_eq!(store.document(workspace, document).unwrap(), before);
+}
+
+#[test]
+fn elements_stored_before_positions_share_one_and_are_not_reordered() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("state.db");
+    let mut store = Store::open(&path).unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, ..) = four_steps(&mut store, workspace);
+    drop(store);
+
+    // As stored before: every element at the default 0, so the list shows them by ID.
+    let connection = rusqlite::Connection::open(&path).unwrap();
+    let content: String = connection
+        .query_row(
+            "SELECT content FROM documents WHERE id=?1",
+            [document.to_string()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let mut stored: serde_json::Value = serde_json::from_str(&content).unwrap();
+    for record in stored["elements"].as_object_mut().unwrap().values_mut() {
+        record["order"] = 0.into();
+    }
+    connection
+        .execute(
+            "UPDATE documents SET content=?2 WHERE id=?1",
+            rusqlite::params![document.to_string(), stored.to_string()],
+        )
+        .unwrap();
+    drop(connection);
+
+    // A publish since gave one more element a position of its own.
+    let mut store = Store::open(&path).unwrap();
+    let new = element_input("E");
+    let mut added = publication();
+    added.document_id = Some(document);
+    added.expected_revision = Some(1);
+    added.elements = vec![new.clone()];
+    added.relationships.clear();
+    added.groups.clear();
+    store.publish(workspace, &added).unwrap();
+
+    // The shared position is no place in the list, so no listed element may hold it: neither
+    // two of the old elements nor an old one with the new one.
+    let before = store.document(workspace, document).unwrap();
+    for listed in [vec![ids[1], ids[0]], vec![new.id, ids[0]]] {
+        assert!(matches!(
+            store.reorder(workspace, &reorder(document, 2, listed)),
+            Err(Error::Invalid(message)) if message == "elements sharing a position cannot be reordered"
+        ));
+    }
+    assert_eq!(store.document(workspace, document).unwrap(), before);
+}
+
+#[test]
+fn a_reorder_checks_the_revision_and_its_retry_conflicts() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, ..) = four_steps(&mut store, workspace);
+
+    let request = reorder(document, 1, vec![ids[1], ids[0]]);
+    assert_eq!(store.reorder(workspace, &request).unwrap().revision, 2);
+    // No request ID replays it: the same reorder sent again finds the revision moved on.
+    assert!(matches!(
+        store.reorder(workspace, &request),
+        Err(Error::Conflict { current: 2 })
+    ));
+    let after = store.document(workspace, document).unwrap();
+    assert_eq!(orders(&after, &ids), vec![1, 0, 2, 3]);
+    // A reorder writes no undo record, as a publish and a patch write none.
+    assert!(store.undo_records(workspace, document).unwrap().is_empty());
+}
+
+#[test]
+fn reordering_a_closed_document_reopens_it_and_consumes_the_close_undo() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, ..) = four_steps(&mut store, workspace);
+    store
+        .apply(
+            workspace,
+            document,
+            1,
+            &ContentAction::Accept { ids: vec![ids[0]] },
+        )
+        .unwrap();
+    store
+        .apply(workspace, document, 2, &ContentAction::Close {})
+        .unwrap();
+    assert!(store.is_closed(workspace, document).unwrap());
+    // A refused reorder leaves it closed.
+    assert!(
+        store
+            .reorder(workspace, &reorder(document, 3, vec![ids[1]]))
+            .is_err()
+    );
+    assert!(store.is_closed(workspace, document).unwrap());
+
+    let reordered = store
+        .reorder(workspace, &reorder(document, 3, vec![ids[1], ids[0]]))
+        .unwrap();
+    assert_eq!(reordered.revision, 4);
+    assert!(!store.is_closed(workspace, document).unwrap());
+    // The close can no longer be undone: one undo reaches the acceptance before it.
+    assert_eq!(store.undo_records(workspace, document).unwrap().len(), 1);
+    let undone = store.undo_latest(workspace, document, 4).unwrap();
+    assert_eq!(undone.elements[&ids[0]].accepted_revision, None);
+    assert_eq!(orders(&undone, &ids), vec![1, 0, 2, 3]);
+    assert!(!store.is_closed(workspace, document).unwrap());
+}
+
+#[test]
+fn undoing_a_drop_or_accept_made_before_a_reorder_keeps_the_new_positions() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids, link, group) = four_steps(&mut store, workspace);
+    let (a, b, c, d) = (ids[0], ids[1], ids[2], ids[3]);
+    store
+        .apply(
+            workspace,
+            document,
+            1,
+            &ContentAction::Accept { ids: vec![d] },
+        )
+        .unwrap();
+    // Dropping A drops its link to B with it.
+    store
+        .apply(
+            workspace,
+            document,
+            2,
+            &ContentAction::Archive { ids: vec![a] },
+        )
+        .unwrap();
+    store
+        .reorder(workspace, &reorder(document, 3, vec![d, c, b, a]))
+        .unwrap();
+    let reordered = vec![d, c, b, a, link, group];
+    assert_eq!(numbered(&store, workspace, document), reordered);
+
+    // The drop comes back at the element's new position, and its link with it.
+    let undone = store.undo_latest(workspace, document, 4).unwrap();
+    assert_eq!(undone.revision, 5);
+    assert!(!undone.elements[&a].archived);
+    assert!(!undone.relationships[&link].archived);
+    assert_eq!(undone.list_order(), reordered);
+    assert_eq!(undone.elements[&d].accepted_revision, Some(1));
+
+    // So does the acceptance before it.
+    let undone = store.undo_latest(workspace, document, 5).unwrap();
+    assert_eq!(undone.elements[&d].accepted_revision, None);
+    assert_eq!(undone.list_order(), reordered);
+    assert_eq!(orders(&undone, &ids), vec![3, 2, 1, 0]);
+    assert!(store.undo_records(workspace, document).unwrap().is_empty());
+}

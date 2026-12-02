@@ -127,6 +127,27 @@ pub struct PatchResult {
     pub element_ids: Vec<Id>,
 }
 
+/// Moves elements within the positions they hold now: the element listed first takes the lowest
+/// of them, the next one the next, and so on. Elements not listed, relationships and groups
+/// keep their positions, and no record's content, revisions or archived flag changes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReorderRequest {
+    pub document_id: Id,
+    pub expected_revision: u64,
+    pub ids: Vec<Id>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReorderResult {
+    pub document_id: Id,
+    pub revision: u64,
+    pub element_ids: Vec<Id>,
+}
+
+/// Fewest elements a reorder names: one element alone has nowhere to move.
+const MIN_REORDERED: usize = 2;
+
 /// A publish's choice of lane orientation: `auto` chooses again (`automatic_lanes`) and stores
 /// the result, `rows` and `columns` store themselves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -262,8 +283,8 @@ pub(crate) fn publish_into(mut document: Document, request: &PublishRequest) -> 
         }
     }
     document.title = request.title.clone();
-    // Every record keeps the position it was first published at, so a publish never
-    // renumbers the list. Relationships and groups stored before they had one get the
+    // Every record keeps the position it has (only a reorder moves an element), so a publish
+    // never renumbers the list. Relationships and groups stored before they had one get the
     // position they are shown at, so what this publish adds goes after them: new elements,
     // then new relationships, then new groups, each in request order.
     let positions = document.positions();
@@ -418,6 +439,53 @@ pub(crate) fn patch_into(mut document: Document, request: &PatchRequest) -> Resu
         }
     }
     document.revision = revision;
+    validate_document(&document)?;
+    Ok(document)
+}
+
+/// Moves every listed element or none: one refused ID refuses the whole reorder. Archived
+/// elements can be listed, as the list keeps numbering them.
+pub(crate) fn reorder_into(mut document: Document, request: &ReorderRequest) -> Result<Document> {
+    if request.ids.len() < MIN_REORDERED || request.ids.len() > MAX_ELEMENTS {
+        return Err(Error::Invalid(format!(
+            "a reorder names {MIN_REORDERED} to {MAX_ELEMENTS} elements"
+        )));
+    }
+    let mut seen = BTreeSet::new();
+    let mut positions = Vec::with_capacity(request.ids.len());
+    for id in &request.ids {
+        if !seen.insert(id) {
+            return Err(Error::Invalid("duplicate input ID".into()));
+        }
+        let item = document
+            .elements
+            .get(id)
+            .ok_or_else(|| Error::NotFound("element".into()))?;
+        positions.push(item.order);
+    }
+    positions.sort_unstable();
+    // Elements stored before they had positions share one and are listed by ID: such a
+    // position is no place of its own, so handing it out would not put an element there.
+    let mut taken = BTreeSet::new();
+    let shared: BTreeSet<u64> = document
+        .elements
+        .values()
+        .map(|item| item.order)
+        .filter(|position| !taken.insert(*position))
+        .collect();
+    if positions.iter().any(|position| shared.contains(position)) {
+        return Err(Error::Invalid(
+            "elements sharing a position cannot be reordered".into(),
+        ));
+    }
+
+    // Position is not content: only `order` changes, so no acceptance becomes stale.
+    for (id, position) in request.ids.iter().zip(positions) {
+        if let Some(item) = document.elements.get_mut(id) {
+            item.order = position;
+        }
+    }
+    document.revision += 1;
     validate_document(&document)?;
     Ok(document)
 }

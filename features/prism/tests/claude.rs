@@ -3,9 +3,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const UNREGISTERED_INSTRUCTION: &str = "Prism could not attach to this conversation. Check that prism is on PATH, then call a Prism tool or /prism again.";
-const TOOL_NAMES: [&str; 6] = [
+const TOOL_NAMES: [&str; 7] = [
     "publish",
     "patch",
+    "reorder",
     "inspect",
     "action",
     "questions",

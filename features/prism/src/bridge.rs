@@ -1,5 +1,7 @@
 //! Authenticated, conversation-bound operations used by native CLI extensions.
-use crate::actions::{ContentAction, PatchRequest, PublishRequest, validate_records};
+use crate::actions::{
+    ContentAction, PatchRequest, PublishRequest, ReorderRequest, validate_records,
+};
 use crate::adapters::{AgentAdapter, NativeEvent, claude::ClaudeAdapter};
 use crate::applink::{AppLink, LinkConfig};
 use crate::model::{
@@ -51,6 +53,8 @@ pub enum Operation {
     Publish(PublishRequest),
     /// Changes only the given fields of existing elements; a publish resends whole records.
     Patch(PatchRequest),
+    /// Moves elements within the positions they hold; nothing else of the document changes.
+    Reorder(ReorderRequest),
     Inspect(InspectParams),
     Action(ActionParams),
     Questions(QuestionParams),
@@ -218,6 +222,9 @@ pub fn apply_operation(
         Operation::Patch(request) => {
             Ok(serde_json::to_value(store.patch(workspace.id, &request)?)?)
         }
+        Operation::Reorder(request) => Ok(serde_json::to_value(
+            store.reorder(workspace.id, &request)?,
+        )?),
         Operation::Inspect(InspectParams {
             document_id: Some(id),
             cursor: None,

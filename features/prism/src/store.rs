@@ -257,13 +257,51 @@ impl Store {
     /// Changes fields of existing elements. It writes neither a publication nor an undo record,
     /// so a retry after a lost response gets a revision conflict.
     pub fn patch(&mut self, workspace: Id, request: &PatchRequest) -> Result<PatchResult> {
+        let document = self.revise(
+            workspace,
+            request.document_id,
+            request.expected_revision,
+            |document| patch_into(document, request),
+        )?;
+        Ok(PatchResult {
+            document_id: document.id,
+            revision: document.revision,
+            element_ids: request.elements.iter().map(|v| v.id).collect(),
+        })
+    }
+
+    /// Moves elements within the positions they hold. Like a patch it writes neither a
+    /// publication nor an undo record, so a retry after a lost response gets a revision conflict.
+    pub fn reorder(&mut self, workspace: Id, request: &ReorderRequest) -> Result<ReorderResult> {
+        let document = self.revise(
+            workspace,
+            request.document_id,
+            request.expected_revision,
+            |document| reorder_into(document, request),
+        )?;
+        Ok(ReorderResult {
+            document_id: document.id,
+            revision: document.revision,
+            element_ids: request.ids.clone(),
+        })
+    }
+
+    /// Stores what `change` makes of the document at `expected_revision`, for the agent's
+    /// revisions that are no publication (`patch`, `reorder`).
+    fn revise(
+        &mut self,
+        workspace: Id,
+        document: Id,
+        expected_revision: u64,
+        change: impl FnOnce(Document) -> Result<Document>,
+    ) -> Result<Document> {
         let transaction = self
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let document = read_document(&transaction, workspace, request.document_id)?;
-        check_revision(&document, request.expected_revision)?;
+        let document = read_document(&transaction, workspace, document)?;
+        check_revision(&document, expected_revision)?;
         let reopens = read_closed(&transaction, workspace, document.id)?;
-        let document = patch_into(document, request)?;
+        let document = change(document)?;
         write_document(&transaction, workspace, &document)?;
         // As a publish: the agent revising a closed document brings it back for everyone.
         if reopens {
@@ -271,11 +309,7 @@ impl Store {
             consume_close_records(&transaction, workspace, document.id)?;
         }
         transaction.commit()?;
-        Ok(PatchResult {
-            document_id: document.id,
-            revision: document.revision,
-            element_ids: request.elements.iter().map(|v| v.id).collect(),
-        })
+        Ok(document)
     }
 
     pub fn apply(
@@ -368,9 +402,10 @@ impl Store {
             "SELECT content FROM undo_records WHERE workspace_id=?1 AND document_id=?2 AND id=?3 AND consumed=0",
             params![workspace.to_string(), document.to_string(), undo_id.to_string()], |row| row.get(0),
         ).optional()?;
-        let record: UndoRecord = serde_json::from_str(
+        let mut record: UndoRecord = serde_json::from_str(
             &record.ok_or_else(|| Error::NotFound("available undo record".into()))?,
         )?;
+        keep_positions(&mut record, &current);
         let mut closed = read_closed(&transaction, workspace, document)?;
         let restored = restore_changed(
             &mut current.elements,
@@ -766,6 +801,19 @@ fn restore_closed(closed: &mut bool, record: &UndoRecord) -> Result<()> {
     }
     *closed = record.before_closed;
     Ok(())
+}
+
+/// No action changes a position, and a reorder since the action may have moved elements: the
+/// record's copies take each element's position in `current`, so undoing the action neither
+/// conflicts with that reorder nor moves an element back.
+fn keep_positions(record: &mut UndoRecord, current: &Document) {
+    for copies in [&mut record.before.elements, &mut record.after.elements] {
+        for (id, item) in copies.iter_mut() {
+            if let Some(moved) = current.elements.get(id) {
+                item.order = moved.order;
+            }
+        }
+    }
 }
 
 /// Undoes what an action changed in `current`, unless something since changed it again: a

@@ -988,6 +988,95 @@ fn inspect_read_options_travel_only_when_given() {
 }
 
 #[test]
+fn the_reorder_tool_moves_only_the_listed_elements_at_the_expected_revision() {
+    use prism::bridge::apply_operation;
+    use serde_json::json;
+    let mut fixture = Fixture::new();
+    fixture
+        .binding
+        .bind_conversation(&Uuid::new_v4().to_string())
+        .unwrap();
+    let mut store = prism::store::Store::open(":memory:").unwrap();
+    let (first, second, third) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let link = Uuid::new_v4();
+    let element = |id: Uuid, title: &str| json!({"id": id, "title": title, "body": "Body", "kind": "step", "source": null});
+    let publish = prism::mcp::operation(
+        "prism_publish",
+        json!({"request_id": Uuid::new_v4(), "document_id": null, "expected_revision": null, "title": "Flow", "elements": [element(first, "First"), element(second, "Second"), element(third, "Third")], "relationships": [{"id": link, "from": first, "to": second, "label": "next", "direction": "directed"}], "groups": []}),
+    )
+    .unwrap();
+    let published = apply_operation(&mut store, &fixture.binding, publish).unwrap();
+    let document = Uuid::parse_str(published["document_id"].as_str().unwrap()).unwrap();
+    let inspect = || {
+        Operation::Inspect(InspectParams {
+            document_id: Some(document),
+            cursor: None,
+            ..Default::default()
+        })
+    };
+    let before = apply_operation(&mut store, &fixture.binding, inspect()).unwrap();
+
+    // The Codex tool arguments and the Claude mod's bridge call parse to the same operation.
+    let reorder = |revision: u64, ids: serde_json::Value| {
+        prism::mcp::operation(
+            "prism_reorder",
+            json!({"document_id": document, "expected_revision": revision, "ids": ids}),
+        )
+        .unwrap()
+    };
+    let from_the_mod: Operation = serde_json::from_value(json!({"method": "reorder", "params": {"document_id": document, "expected_revision": 1, "ids": [third, first]}})).unwrap();
+    assert!(matches!(from_the_mod, Operation::Reorder(_)));
+
+    // Refused as a whole: a stale revision, and a relationship's ID after two elements.
+    let stale = apply_operation(
+        &mut store,
+        &fixture.binding,
+        reorder(0, json!([second, first])),
+    )
+    .unwrap_err();
+    assert!(
+        stale.to_string().contains("current revision is 1"),
+        "{stale}"
+    );
+    let no_element = apply_operation(
+        &mut store,
+        &fixture.binding,
+        reorder(1, json!([second, first, link])),
+    )
+    .unwrap_err();
+    assert_eq!(no_element.to_string(), "not found: element");
+    assert_eq!(
+        apply_operation(&mut store, &fixture.binding, inspect()).unwrap(),
+        before
+    );
+
+    let reordered = apply_operation(&mut store, &fixture.binding, from_the_mod).unwrap();
+    assert_eq!(
+        reordered,
+        json!({"document_id": document, "revision": 2, "element_ids": [third, first]})
+    );
+    // First and third exchange positions 0 and 2; nothing else of the document changes.
+    let shown = apply_operation(&mut store, &fixture.binding, inspect()).unwrap();
+    let mut expected = before.clone();
+    expected["revision"] = json!(2);
+    expected["elements"][third.to_string()]["order"] = json!(0);
+    expected["elements"][first.to_string()]["order"] = json!(2);
+    assert_eq!(shown, expected);
+
+    // The response was lost: the same call again reports the revision it must now use.
+    let retried = apply_operation(
+        &mut store,
+        &fixture.binding,
+        reorder(1, json!([third, first])),
+    )
+    .unwrap_err();
+    assert!(
+        retried.to_string().contains("current revision is 2"),
+        "{retried}"
+    );
+}
+
+#[test]
 fn the_publish_tool_sets_or_keeps_the_lane_orientation_and_inspect_returns_it() {
     use prism::bridge::apply_operation;
     use serde_json::json;
