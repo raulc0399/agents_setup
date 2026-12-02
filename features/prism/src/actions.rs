@@ -68,6 +68,65 @@ pub struct PublishRequest {
     pub lanes: Option<LaneChoice>,
 }
 
+/// One element's changes in a `PatchRequest`: an omitted field keeps the element's value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ElementPatch {
+    pub id: Id,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub body: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub kind: Option<ElementKind>,
+    /// Absent keeps the source; `Some(None)`, JSON `null`, clears it.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub source: Option<Option<String>>,
+}
+
+/// A field that is present, so that `null` is its value and never reads as an absent field:
+/// `null` clears a nullable field and is refused by any other.
+fn present<'de, T, D>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+/// Changes only the given fields of existing elements; it adds nothing and leaves the title,
+/// relationships, groups, lanes and bookmarks of the document as they are.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PatchRequest {
+    pub document_id: Id,
+    pub expected_revision: u64,
+    pub elements: Vec<ElementPatch>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PatchResult {
+    pub document_id: Id,
+    pub revision: u64,
+    pub element_ids: Vec<Id>,
+}
+
 /// A publish's choice of lane orientation: `auto` chooses again (`automatic_lanes`) and stores
 /// the result, `rows` and `columns` store themselves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +370,55 @@ pub(crate) fn publish_into(mut document: Document, request: &PublishRequest) -> 
             .lanes
             .or_else(|| GraphLayout::automatic_lanes(&document)),
     };
+    Ok(document)
+}
+
+/// Applies every entry of `request` or none: one refused entry refuses the whole patch.
+pub(crate) fn patch_into(mut document: Document, request: &PatchRequest) -> Result<Document> {
+    if request.elements.is_empty() || request.elements.len() > MAX_ELEMENTS {
+        return Err(Error::Invalid(format!(
+            "a patch names 1 to {MAX_ELEMENTS} elements"
+        )));
+    }
+    let revision = document.revision + 1;
+    let mut seen = BTreeSet::new();
+    for patch in &request.elements {
+        if !seen.insert(patch.id) {
+            return Err(Error::Invalid("duplicate input ID".into()));
+        }
+        if patch.title.is_none()
+            && patch.body.is_none()
+            && patch.kind.is_none()
+            && patch.source.is_none()
+        {
+            return Err(Error::Invalid(
+                "patch entry names no field besides id".into(),
+            ));
+        }
+        let item = document
+            .elements
+            .get_mut(&patch.id)
+            .ok_or_else(|| Error::NotFound("element".into()))?;
+        reject_archived(item.archived)?;
+        let previous = item.clone();
+        if let Some(title) = &patch.title {
+            item.title = title.clone();
+        }
+        if let Some(body) = &patch.body {
+            item.body = body.clone();
+        }
+        if let Some(kind) = &patch.kind {
+            item.kind = kind.clone();
+        }
+        if let Some(source) = &patch.source {
+            item.source = source.clone();
+        }
+        if *item != previous {
+            item.semantic_revision = revision;
+        }
+    }
+    document.revision = revision;
+    validate_document(&document)?;
     Ok(document)
 }
 

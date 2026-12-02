@@ -63,8 +63,9 @@ claude plugin list
 ```
 
 The package bundles the native mod `hooks/prism.js` (tools
-`mcp__prism__publish`, `mcp__prism__inspect`, `mcp__prism__action`,
-`mcp__prism__questions`, `mcp__prism__answer` and the `/prism` command) and the
+`mcp__prism__publish`, `mcp__prism__patch`, `mcp__prism__inspect`,
+`mcp__prism__action`, `mcp__prism__questions`, `mcp__prism__answer` and the
+`/prism` command) and the
 `prism-workspace` skill. The mod polls shared questions every second and places
 new ones in the prompt box. Installed mods activate in new sessions without `--plugin-dir`. See
 [plugins/claude/README.md](plugins/claude/README.md) and

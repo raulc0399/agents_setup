@@ -18,6 +18,7 @@ const filledQuestions = new Set();
 const refusedSubmissions = new Set();
 const TOOL_FIELDS = {
   publish: ['request_id', 'document_id', 'expected_revision', 'title', 'elements', 'relationships', 'groups', 'lanes'],
+  patch: ['document_id', 'expected_revision', 'elements'],
   inspect: ['document_id', 'cursor'],
   action: ['document_id', 'expected_revision', 'action'],
   questions: ['request_id', 'cursor'],
@@ -37,6 +38,7 @@ export function register(on, options) {
 
   // A failed guard refuses instead of letting the call fall through to the engine.
   on('tool.call', {tool: 'mcp__prism__publish'}, async ($, e) => callTool($, e, 'publish')).catch(refuseTool);
+  on('tool.call', {tool: 'mcp__prism__patch'}, async ($, e) => callTool($, e, 'patch')).catch(refuseTool);
   on('tool.call', {tool: 'mcp__prism__inspect'}, async ($, e) => callTool($, e, 'inspect')).catch(refuseTool);
   on('tool.call', {tool: 'mcp__prism__action'}, async ($, e) => callTool($, e, 'action')).catch(refuseTool);
   on('tool.call', {tool: 'mcp__prism__questions'}, async ($, e) => callTool($, e, 'questions')).catch(refuseTool);

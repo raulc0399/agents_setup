@@ -254,6 +254,30 @@ impl Store {
         Ok(result)
     }
 
+    /// Changes fields of existing elements. It writes neither a publication nor an undo record,
+    /// so a retry after a lost response gets a revision conflict.
+    pub fn patch(&mut self, workspace: Id, request: &PatchRequest) -> Result<PatchResult> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let document = read_document(&transaction, workspace, request.document_id)?;
+        check_revision(&document, request.expected_revision)?;
+        let reopens = read_closed(&transaction, workspace, document.id)?;
+        let document = patch_into(document, request)?;
+        write_document(&transaction, workspace, &document)?;
+        // As a publish: the agent revising a closed document brings it back for everyone.
+        if reopens {
+            write_closed(&transaction, workspace, document.id, false)?;
+            consume_close_records(&transaction, workspace, document.id)?;
+        }
+        transaction.commit()?;
+        Ok(PatchResult {
+            document_id: document.id,
+            revision: document.revision,
+            element_ids: request.elements.iter().map(|v| v.id).collect(),
+        })
+    }
+
     pub fn apply(
         &mut self,
         workspace: Id,

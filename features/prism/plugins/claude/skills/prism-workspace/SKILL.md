@@ -10,6 +10,10 @@ exception) or open another agent conversation.
 - Call `mcp__prism__inspect` before revising existing content; preserve stable
   IDs and use its current document revision when calling `mcp__prism__publish`
   or `mcp__prism__action`.
+- When only some fields of existing elements change (for example retitling
+  many items), call `mcp__prism__patch` instead of `mcp__prism__publish`: send
+  the current document revision and each element's ID with only the changed
+  fields; omitted fields stay and `source: null` clears the source.
 - When listing documents or shared questions, repeat with returned `next_cursor`
   as `cursor` until null; retrieve individual records by their stable IDs.
 - Publish semantic content and relationships; the Prism UI owns local layout

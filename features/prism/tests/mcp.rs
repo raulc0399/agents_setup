@@ -69,7 +69,7 @@ fn protocol_negotiation_and_notifications_are_compatible() {
         assert_eq!(response["result"]["protocolVersion"], version);
     }
     assert!(handle(&json!({"jsonrpc":"2.0","method":"notifications/initialized"})).is_none());
-    assert_eq!(tools()["tools"].as_array().unwrap().len(), 6);
+    assert_eq!(tools()["tools"].as_array().unwrap().len(), 7);
     for name in ["prism_inspect", "prism_questions", "prism_status"] {
         assert!(operation(name, json!({})).is_ok());
     }
@@ -99,6 +99,87 @@ fn status_uses_the_bridge_operation_without_arguments() {
         json!([]),
     ] {
         assert!(operation("prism_status", arguments).is_err());
+    }
+}
+
+#[test]
+fn patch_takes_the_revision_and_partial_elements_without_identity_arguments() {
+    let tools = tools();
+    let patch = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "prism_patch")
+        .unwrap();
+    let schema = &patch["inputSchema"];
+    assert_eq!(
+        schema["required"],
+        json!(["document_id", "expected_revision", "elements"])
+    );
+    assert_eq!(schema["additionalProperties"], false);
+    let elements = &schema["properties"]["elements"];
+    assert_eq!(
+        (&elements["minItems"], &elements["maxItems"]),
+        (&json!(1), &json!(2000))
+    );
+    assert_eq!(elements["items"]["required"], json!(["id"]));
+    assert_eq!(elements["items"]["additionalProperties"], false);
+
+    let document = Uuid::new_v4();
+    let element = Uuid::new_v4();
+    let arguments = |elements: Value| json!({"document_id": document, "expected_revision": 3, "elements": elements});
+    let prism::bridge::Operation::Patch(request) = operation(
+        "prism_patch",
+        arguments(
+            json!([{"id": element, "title": "Renamed"}, {"id": Uuid::new_v4(), "source": null}]),
+        ),
+    )
+    .unwrap() else {
+        panic!("prism_patch is the patch operation");
+    };
+    assert_eq!(
+        (request.document_id, request.expected_revision),
+        (document, 3)
+    );
+    assert_eq!(request.elements[0].title.as_deref(), Some("Renamed"));
+    assert_eq!(request.elements[0].source, None);
+    assert_eq!(request.elements[1].source, Some(None));
+
+    let valid = json!([{"id": element, "title": "Renamed"}]);
+    for (key, value) in [
+        ("thread_id", json!(Uuid::new_v4())),
+        ("binding", json!("/tmp/binding.json")),
+        ("request_id", json!(Uuid::new_v4())),
+        ("title", json!("Document title")),
+        ("relationships", json!([])),
+    ] {
+        let mut arguments = arguments(valid.clone());
+        arguments[key] = value;
+        assert!(operation("prism_patch", arguments).is_err(), "{key}");
+    }
+    for elements in [
+        json!([{"id": element, "title": "Renamed", "archived": true}]),
+        json!([{"id": element, "title": null}]),
+        json!([{"title": "No ID"}]),
+        json!({"id": element, "title": "Not a list"}),
+    ] {
+        assert!(
+            operation("prism_patch", arguments(elements.clone())).is_err(),
+            "{elements}"
+        );
+    }
+    for arguments in [
+        json!({"document_id": document, "elements": valid}),
+        json!({"document_id": null, "expected_revision": 3, "elements": valid}),
+        json!({"document_id": document, "expected_revision": null, "elements": valid}),
+        json!({"document_id": document, "expected_revision": -1, "elements": valid}),
+        json!({"document_id": document, "expected_revision": 3}),
+        json!({}),
+    ] {
+        assert!(
+            operation("prism_patch", arguments.clone()).is_err(),
+            "{arguments}"
+        );
     }
 }
 

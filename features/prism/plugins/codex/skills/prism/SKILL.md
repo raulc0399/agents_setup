@@ -15,6 +15,10 @@ exception) or open another agent conversation.
   without publishing content.
 - Call `prism_inspect` before revising existing content; preserve stable IDs and
   use its current document revision when calling `prism_publish` or `prism_action`.
+- When only some fields of existing elements change (for example retitling
+  many items), call `prism_patch` instead of `prism_publish`: send the current
+  document revision and each element's ID with only the changed fields; omitted
+  fields stay and `source: null` clears the source.
 - When listing documents or shared questions, repeat with returned `next_cursor`
   as `cursor` until null; retrieve individual records by their stable IDs.
 - Publish semantic content and relationships; the Prism UI owns local layout

@@ -178,6 +178,69 @@
     }
   },
   {
+    "name": "patch",
+    "description": "Change only the given fields of existing elements, for many IDs in one call; expected_revision is the document's current revision. Each entry names an element ID and at least one of title, body, kind and source: omitted fields stay, and source: null clears the source. It cannot add elements (use mcp__prism__publish), and archived elements are refused. One refused entry refuses the whole call.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "expected_revision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 512
+              },
+              "body": {
+                "type": "string",
+                "maxLength": 65536
+              },
+              "kind": {
+                "enum": [
+                  "text",
+                  "step",
+                  "finding",
+                  "question"
+                ]
+              },
+              "source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1,
+          "maxItems": 2000
+        }
+      },
+      "required": [
+        "document_id",
+        "expected_revision",
+        "elements"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "inspect",
     "description": "Inspect published Prism content in this exact Claude conversation. Omit document_id to list at most 100 document summaries, each with its closed flag and its number of bookmarks; repeat with returned next_cursor until null. A document's bookmarks are the user's marks for things to come back to, each with the item ID and the quote when the user marked selected text; read them when the user refers to the bookmarked items. Private view state such as selections, hidden items and filters is never returned.",
     "inputSchema": {

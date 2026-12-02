@@ -3,6 +3,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 const UNREGISTERED_INSTRUCTION: &str = "Prism could not attach to this conversation. Check that prism is on PATH, then call a Prism tool or /prism again.";
+const TOOL_NAMES: [&str; 6] = [
+    "publish",
+    "patch",
+    "inspect",
+    "action",
+    "questions",
+    "answer",
+];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("plugins/claude")
@@ -91,7 +99,7 @@ fn tool_schemas_match_the_shared_mcp_definitions() {
 #[test]
 fn module_wires_every_tool_the_command_and_the_exact_instruction() {
     let module = fs::read_to_string(root().join("hooks/prism.js")).unwrap();
-    for name in ["publish", "inspect", "action", "questions", "answer"] {
+    for name in TOOL_NAMES {
         assert!(
             module.contains(&format!("{{tool: 'mcp__prism__{name}'}}")),
             "{name} hook missing"
@@ -101,7 +109,7 @@ fn module_wires_every_tool_the_command_and_the_exact_instruction() {
     assert!(module.contains("'session.end'"));
     assert!(module.contains(&format!("'{UNREGISTERED_INSTRUCTION}'")));
     let skill = fs::read_to_string(root().join("skills/prism-workspace/SKILL.md")).unwrap();
-    for name in ["publish", "inspect", "action", "questions", "answer"] {
+    for name in TOOL_NAMES {
         assert!(skill.contains(&format!("mcp__prism__{name}")));
     }
     assert!(skill.contains("/prism"));

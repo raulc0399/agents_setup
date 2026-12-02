@@ -1,5 +1,5 @@
 //! Authenticated, conversation-bound operations used by native CLI extensions.
-use crate::actions::{ContentAction, PublishRequest};
+use crate::actions::{ContentAction, PatchRequest, PublishRequest};
 use crate::adapters::{AgentAdapter, NativeEvent, claude::ClaudeAdapter};
 use crate::applink::{AppLink, LinkConfig};
 use crate::model::{AgentKind, DeliveryMode, DeliveryOutcome, Id, Intent, MAX_PAYLOAD_BYTES};
@@ -46,6 +46,8 @@ pub struct BridgeCall {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum Operation {
     Publish(PublishRequest),
+    /// Changes only the given fields of existing elements; a publish resends whole records.
+    Patch(PatchRequest),
     Inspect(InspectParams),
     Action(ActionParams),
     Questions(QuestionParams),
@@ -194,6 +196,9 @@ pub fn apply_operation(
         Operation::Publish(request) => Ok(serde_json::to_value(
             store.publish(workspace.id, &request)?,
         )?),
+        Operation::Patch(request) => {
+            Ok(serde_json::to_value(store.patch(workspace.id, &request)?)?)
+        }
         Operation::Inspect(InspectParams {
             document_id: Some(id),
             cursor: None,

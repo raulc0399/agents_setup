@@ -2,6 +2,7 @@
 // ordinary ask fills the prompt box, an explain request is submitted as a prompt of its own and
 // falls back to the prompt box when the submission is refused or fails. The bridge is faked
 // behind `$.process.run`, `$.fs.read` and `$.http.fetch`; the poll runs on a mocked clock.
+// The last test is a tool call instead: what a `mcp__prism__patch` call sends to the bridge.
 import { expect, mock, test } from 'claude-code/testing'
 
 const SESSION = '6f1c2a9e-3b7d-4e51-9a0c-2d4e8f6b1a37'
@@ -9,11 +10,11 @@ const BINDING = '/workspace/.prism/run/0938cf81-cbe8-4e71-bab1-4ea658874c47/bind
 const POLL_MS = 1000
 
 type Pending = { request_id: string; text: string; intent?: string | null }
-type Bridge = { pending: Pending[]; events: { event: string; request_id: string }[] }
+type Bridge = { pending: Pending[]; events: { event: string; request_id: string }[]; calls: { method: string; params: unknown }[] }
 
 /** Stands for the engine and a bridge that shares `pending` until the mod reports each one. */
 function fakeBridge(on: Parameters<Parameters<typeof test>[1]>[1], pending: Pending[]): Bridge {
-  const bridge: Bridge = { pending: [...pending], events: [] }
+  const bridge: Bridge = { pending: [...pending], events: [], calls: [] }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: SESSION }))
   on('tool.register', (_, e) => ({ value: { tool: `mcp__prism__${e.name}` } }))
@@ -27,6 +28,7 @@ function fakeBridge(on: Parameters<Parameters<typeof test>[1]>[1], pending: Pend
   })
   on('http.fetch', (_, e) => {
     const { operation } = JSON.parse(String(e.init?.body))
+    bridge.calls.push(operation)
     let data: unknown = { total: 0 }
     if (operation.method === 'pending') {
       data = { questions: bridge.pending }
@@ -137,4 +139,18 @@ test('a fill the prompt box refuses is tried again at the next poll, never submi
   expect(submits.length).toBe(1)
   expect(fills.length).toBe(2)
   expect(bridge.events).toEqual([{ event: 'prompt_filled', request_id: explain.request_id }])
+})
+
+test('a patch tool call reaches the bridge as `patch` with only the schema fields', async ($, on) => {
+  const bridge = fakeBridge(on, [])
+  await attach($)
+  const document_id = '019a4e20-0000-7000-8000-000000000010'
+  const elements = [
+    { id: '019a4e20-0000-7000-8000-000000000011', title: 'Renamed' },
+    { id: '019a4e20-0000-7000-8000-000000000012', source: null },
+  ]
+
+  // Identity and publish fields are not in the patch schema, so they never travel.
+  await $.tool.call({ tool: 'mcp__prism__patch', document_id, expected_revision: 3, elements, thread_id: SESSION, request_id: document_id, title: 'Document' })
+  expect(bridge.calls.at(-1)).toEqual({ method: 'patch', params: { document_id, expected_revision: 3, elements } })
 })

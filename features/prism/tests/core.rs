@@ -2031,3 +2031,332 @@ fn the_same_quote_with_other_whitespace_is_the_same_bookmark() {
         vec![(source, Some("First line\n\nsecond  line".into()), 0)]
     );
 }
+
+fn element_patch(id: Id) -> ElementPatch {
+    ElementPatch {
+        id,
+        title: None,
+        body: None,
+        kind: None,
+        source: None,
+    }
+}
+
+fn retitle(id: Id, title: &str) -> ElementPatch {
+    ElementPatch {
+        title: Some(title.into()),
+        ..element_patch(id)
+    }
+}
+
+fn patch(document: Id, revision: u64, elements: Vec<ElementPatch>) -> PatchRequest {
+    PatchRequest {
+        document_id: document,
+        expected_revision: revision,
+        elements,
+    }
+}
+
+/// Three steps with a body and a source each, a link and a group, at revision 1.
+fn sourced_steps(store: &mut Store, workspace: Id) -> (Id, Vec<Id>) {
+    let mut request = publication();
+    request.elements = ["First", "Second", "Third"]
+        .into_iter()
+        .map(|title| ElementInput {
+            body: format!("{title} body"),
+            source: Some(format!("src/{title}.rs")),
+            ..element_input(title)
+        })
+        .collect();
+    let ids: Vec<Id> = request.elements.iter().map(|item| item.id).collect();
+    request.relationships = vec![link_input(ids[0], ids[1])];
+    request.groups[0].members = ids.iter().copied().collect();
+    let result = store.publish(workspace, &request).unwrap();
+    (result.document_id, ids)
+}
+
+#[test]
+fn a_patch_changes_only_the_given_fields_of_the_named_elements() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids) = sourced_steps(&mut store, workspace);
+    store
+        .apply(
+            workspace,
+            document,
+            1,
+            &ContentAction::Accept { ids: vec![ids[0]] },
+        )
+        .unwrap();
+    store
+        .apply(workspace, document, 2, &bookmark(vec![ids[1]], None))
+        .unwrap();
+    let before = store.document(workspace, document).unwrap();
+
+    let result = store
+        .patch(
+            workspace,
+            &patch(
+                document,
+                3,
+                vec![retitle(ids[2], "Last"), retitle(ids[0], "Start")],
+            ),
+        )
+        .unwrap();
+    assert_eq!(
+        result,
+        PatchResult {
+            document_id: document,
+            revision: 4,
+            element_ids: vec![ids[2], ids[0]],
+        }
+    );
+
+    // Only the two titles, their semantic revisions and the document revision differ: body,
+    // kind, source, position, acceptance, the link, the group and the bookmark are as before.
+    let mut expected = before.clone();
+    expected.revision = 4;
+    for (id, title) in [(ids[0], "Start"), (ids[2], "Last")] {
+        let item = expected.elements.get_mut(&id).unwrap();
+        item.title = title.into();
+        item.semantic_revision = 4;
+    }
+    let after = store.document(workspace, document).unwrap();
+    assert_eq!(after, expected);
+    assert_eq!(after.list_order(), before.list_order());
+    assert_eq!(after.elements[&ids[0]].accepted_revision, Some(1));
+    assert_eq!(after.elements[&ids[1]].title, "Second");
+    assert_eq!(after.elements[&ids[2]].body, "Third body");
+}
+
+#[test]
+fn a_patch_clears_the_source_with_null_and_keeps_an_omitted_one() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids) = sourced_steps(&mut store, workspace);
+    let arguments = serde_json::json!({"document_id": document, "expected_revision": 1, "elements": [
+        {"id": ids[0], "source": null},
+        {"id": ids[1], "body": "Changed"},
+        {"id": ids[2], "source": "src/new.rs", "kind": "finding"},
+    ]});
+    let request: PatchRequest = serde_json::from_value(arguments.clone()).unwrap();
+    assert_eq!(request.elements[0].source, Some(None));
+    assert_eq!(request.elements[1].source, None);
+    // The bridge call carries the request as JSON again: null stays null, absent stays absent.
+    assert_eq!(serde_json::to_value(&request).unwrap(), arguments);
+
+    store.patch(workspace, &request).unwrap();
+    let after = store.document(workspace, document).unwrap();
+    assert_eq!(after.elements[&ids[0]].source, None);
+    assert_eq!(after.elements[&ids[0]].body, "First body");
+    assert_eq!(
+        after.elements[&ids[1]].source.as_deref(),
+        Some("src/Second.rs")
+    );
+    assert_eq!(after.elements[&ids[1]].body, "Changed");
+    assert_eq!(
+        after.elements[&ids[2]].source.as_deref(),
+        Some("src/new.rs")
+    );
+    assert_eq!(after.elements[&ids[2]].kind, ElementKind::Finding);
+    assert_eq!(after.elements[&ids[2]].title, "Third");
+
+    // Only the source is nullable, and no other field is accepted.
+    for element in [
+        serde_json::json!({"id": ids[0], "title": null}),
+        serde_json::json!({"id": ids[0], "body": null}),
+        serde_json::json!({"id": ids[0], "kind": null}),
+        serde_json::json!({"id": ids[0], "title": "Kept", "archived": true}),
+        serde_json::json!({"title": "No ID"}),
+    ] {
+        let arguments = serde_json::json!({"document_id": document, "expected_revision": 2, "elements": [element]});
+        assert!(
+            serde_json::from_value::<PatchRequest>(arguments.clone()).is_err(),
+            "{arguments}"
+        );
+    }
+}
+
+#[test]
+fn a_patch_moves_the_semantic_revision_only_of_changed_elements() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids) = sourced_steps(&mut store, workspace);
+    let same_source = ElementPatch {
+        source: Some(Some("src/Third.rs".into())),
+        ..element_patch(ids[2])
+    };
+    store
+        .patch(
+            workspace,
+            &patch(
+                document,
+                1,
+                vec![
+                    retitle(ids[0], "First"),
+                    retitle(ids[1], "Renamed"),
+                    same_source,
+                ],
+            ),
+        )
+        .unwrap();
+    let after = store.document(workspace, document).unwrap();
+    assert_eq!(after.revision, 2);
+    let semantic: Vec<u64> = ids
+        .iter()
+        .map(|id| after.elements[id].semantic_revision)
+        .collect();
+    assert_eq!(semantic, vec![1, 2, 1]);
+    assert!(
+        after
+            .elements
+            .values()
+            .all(|item| item.created_revision == Some(1))
+    );
+}
+
+#[test]
+fn a_refused_patch_entry_leaves_the_document_unchanged() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids) = sourced_steps(&mut store, workspace);
+    store
+        .apply(
+            workspace,
+            document,
+            1,
+            &ContentAction::Archive { ids: vec![ids[2]] },
+        )
+        .unwrap();
+    let before = store.document(workspace, document).unwrap();
+    let link = *before.relationships.keys().next().unwrap();
+    // Every refused patch but the empty one first names a valid change, which must not apply.
+    let refused = |store: &mut Store, entries: Vec<ElementPatch>| {
+        let mut elements = vec![retitle(ids[0], "Must not apply")];
+        elements.extend(entries);
+        let error = store
+            .patch(workspace, &patch(document, 2, elements))
+            .unwrap_err();
+        assert_eq!(store.document(workspace, document).unwrap(), before);
+        error
+    };
+
+    for missing in [Id::new_v4(), link] {
+        assert!(matches!(
+            refused(&mut store, vec![retitle(missing, "Unknown")]),
+            Error::NotFound(what) if what == "element"
+        ));
+    }
+    assert!(matches!(
+        refused(&mut store, vec![retitle(ids[2], "Archived")]),
+        Error::Invalid(message) if message.contains("archived")
+    ));
+    assert!(matches!(
+        refused(&mut store, vec![retitle(ids[0], "Twice")]),
+        Error::Invalid(message) if message == "duplicate input ID"
+    ));
+    assert!(matches!(
+        refused(&mut store, vec![element_patch(ids[1])]),
+        Error::Invalid(message) if message == "patch entry names no field besides id"
+    ));
+    assert!(matches!(
+        refused(
+            &mut store,
+            vec![retitle(ids[1], &"x".repeat(MAX_TITLE_BYTES + 1))]
+        ),
+        Error::Invalid(_)
+    ));
+    let too_many = (0..MAX_ELEMENTS)
+        .map(|_| retitle(Id::new_v4(), "Many"))
+        .collect();
+    assert!(matches!(
+        refused(&mut store, too_many),
+        Error::Invalid(message) if message.starts_with("a patch names 1 to")
+    ));
+
+    assert!(matches!(
+        store.patch(workspace, &patch(document, 2, vec![])),
+        Err(Error::Invalid(message)) if message.starts_with("a patch names 1 to")
+    ));
+    assert!(matches!(
+        store.patch(workspace, &patch(Id::new_v4(), 2, vec![retitle(ids[0], "Elsewhere")])),
+        Err(Error::NotFound(what)) if what == "document"
+    ));
+    let other = store.workspace(&key("thread-2")).unwrap().id;
+    assert!(matches!(
+        store.patch(other, &patch(document, 2, vec![retitle(ids[0], "Elsewhere")])),
+        Err(Error::NotFound(what)) if what == "document"
+    ));
+    assert_eq!(store.document(workspace, document).unwrap(), before);
+}
+
+#[test]
+fn a_patch_checks_the_revision_and_its_retry_conflicts() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids) = sourced_steps(&mut store, workspace);
+    let before = store.document(workspace, document).unwrap();
+    assert!(matches!(
+        store.patch(
+            workspace,
+            &patch(document, 0, vec![retitle(ids[0], "Stale")])
+        ),
+        Err(Error::Conflict { current: 1 })
+    ));
+    assert_eq!(store.document(workspace, document).unwrap(), before);
+
+    let request = patch(document, 1, vec![retitle(ids[0], "Renamed")]);
+    assert_eq!(store.patch(workspace, &request).unwrap().revision, 2);
+    // No request ID replays it: the same patch sent again finds the revision moved on.
+    assert!(matches!(
+        store.patch(workspace, &request),
+        Err(Error::Conflict { current: 2 })
+    ));
+    assert_eq!(
+        store.document(workspace, document).unwrap().elements[&ids[0]].title,
+        "Renamed"
+    );
+    // A patch writes no undo record, as a publish writes none.
+    assert!(store.undo_records(workspace, document).unwrap().is_empty());
+}
+
+#[test]
+fn patching_a_closed_document_reopens_it_and_consumes_the_close_undo() {
+    let mut store = Store::open(":memory:").unwrap();
+    let workspace = store.workspace(&key("thread-1")).unwrap().id;
+    let (document, ids) = sourced_steps(&mut store, workspace);
+    store
+        .apply(
+            workspace,
+            document,
+            1,
+            &ContentAction::Accept { ids: vec![ids[0]] },
+        )
+        .unwrap();
+    store
+        .apply(workspace, document, 2, &ContentAction::Close {})
+        .unwrap();
+    assert!(store.is_closed(workspace, document).unwrap());
+    // A refused patch leaves it closed.
+    assert!(
+        store
+            .patch(workspace, &patch(document, 3, vec![element_patch(ids[1])]))
+            .is_err()
+    );
+    assert!(store.is_closed(workspace, document).unwrap());
+
+    let patched = store
+        .patch(
+            workspace,
+            &patch(document, 3, vec![retitle(ids[1], "Renamed")]),
+        )
+        .unwrap();
+    assert_eq!(patched.revision, 4);
+    assert!(!store.is_closed(workspace, document).unwrap());
+    // The close can no longer be undone: one undo reaches the acceptance before it.
+    assert_eq!(store.undo_records(workspace, document).unwrap().len(), 1);
+    let undone = store.undo_latest(workspace, document, 4).unwrap();
+    assert_eq!(undone.elements[&ids[0]].accepted_revision, None);
+    assert_eq!(undone.elements[&ids[1]].title, "Renamed");
+    assert!(!store.is_closed(workspace, document).unwrap());
+}

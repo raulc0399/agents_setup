@@ -653,6 +653,97 @@ fn tools_close_and_reopen_documents_with_the_revision_check() {
 }
 
 #[test]
+fn the_patch_tool_changes_only_the_given_fields_at_the_expected_revision() {
+    use prism::bridge::apply_operation;
+    use serde_json::json;
+    let mut fixture = Fixture::new();
+    fixture
+        .binding
+        .bind_conversation(&Uuid::new_v4().to_string())
+        .unwrap();
+    let mut store = prism::store::Store::open(":memory:").unwrap();
+    let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+    let element = |id: Uuid, title: &str| json!({"id": id, "title": title, "body": "Body", "kind": "step", "source": "src/lib.rs"});
+    let publish = prism::mcp::operation(
+        "prism_publish",
+        json!({"request_id": Uuid::new_v4(), "document_id": null, "expected_revision": null, "title": "Flow", "elements": [element(first, "First"), element(second, "Second")], "relationships": [], "groups": []}),
+    )
+    .unwrap();
+    let published = apply_operation(&mut store, &fixture.binding, publish).unwrap();
+    let document = Uuid::parse_str(published["document_id"].as_str().unwrap()).unwrap();
+    let inspect = || {
+        Operation::Inspect(InspectParams {
+            document_id: Some(document),
+            cursor: None,
+        })
+    };
+    let before = apply_operation(&mut store, &fixture.binding, inspect()).unwrap();
+
+    // The Codex tool arguments and the Claude mod's bridge call parse to the same operation.
+    let patch = |revision: u64, elements: serde_json::Value| {
+        prism::mcp::operation(
+            "prism_patch",
+            json!({"document_id": document, "expected_revision": revision, "elements": elements}),
+        )
+        .unwrap()
+    };
+    let from_the_mod: Operation = serde_json::from_value(json!({"method": "patch", "params": {"document_id": document, "expected_revision": 1, "elements": [{"id": second, "title": "Renamed"}, {"id": first, "source": null}]}})).unwrap();
+    assert!(matches!(from_the_mod, Operation::Patch(_)));
+
+    // Refused as a whole: a stale revision, and an ID that is no element after a valid entry.
+    let stale = apply_operation(
+        &mut store,
+        &fixture.binding,
+        patch(0, json!([{"id": first, "title": "Stale"}])),
+    )
+    .unwrap_err();
+    assert!(
+        stale.to_string().contains("current revision is 1"),
+        "{stale}"
+    );
+    let unknown = apply_operation(
+        &mut store,
+        &fixture.binding,
+        patch(
+            1,
+            json!([{"id": first, "title": "Must not apply"}, {"id": Uuid::new_v4(), "title": "New"}]),
+        ),
+    )
+    .unwrap_err();
+    assert_eq!(unknown.to_string(), "not found: element");
+    assert_eq!(
+        apply_operation(&mut store, &fixture.binding, inspect()).unwrap(),
+        before
+    );
+
+    let patched = apply_operation(&mut store, &fixture.binding, from_the_mod).unwrap();
+    assert_eq!(
+        patched,
+        json!({"document_id": document, "revision": 2, "element_ids": [second, first]})
+    );
+    let shown = apply_operation(&mut store, &fixture.binding, inspect()).unwrap();
+    let mut expected = before.clone();
+    expected["revision"] = json!(2);
+    expected["elements"][second.to_string()]["title"] = json!("Renamed");
+    expected["elements"][second.to_string()]["semantic_revision"] = json!(2);
+    expected["elements"][first.to_string()]["source"] = json!(null);
+    expected["elements"][first.to_string()]["semantic_revision"] = json!(2);
+    assert_eq!(shown, expected);
+
+    // The response was lost: the same call again reports the revision it must now use.
+    let retried = apply_operation(
+        &mut store,
+        &fixture.binding,
+        patch(1, json!([{"id": second, "title": "Renamed"}])),
+    )
+    .unwrap_err();
+    assert!(
+        retried.to_string().contains("current revision is 2"),
+        "{retried}"
+    );
+}
+
+#[test]
 fn the_publish_tool_sets_or_keeps_the_lane_orientation_and_inspect_returns_it() {
     use prism::bridge::apply_operation;
     use serde_json::json;

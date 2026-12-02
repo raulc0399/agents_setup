@@ -1,5 +1,5 @@
 //! The bridge's link to the desktop app, against a fake app listening in this process.
-use prism::actions::{ElementInput, PrepareQuestion, PublishRequest};
+use prism::actions::{ElementInput, ElementPatch, PatchRequest, PrepareQuestion, PublishRequest};
 use prism::applink::{AppLink, LinkConfig, LinkState};
 use prism::bridge::{
     ActionParams, AnswerParams, BridgeClient, LifecycleEvent, Operation, PendingParams,
@@ -701,6 +701,32 @@ fn commits_from_the_tools_and_other_processes_arrive_as_updates() {
         .unwrap();
     let (documents, _) = update(&mut socket);
     assert_eq!((documents[0].id, documents[0].revision), (document, 2));
+    fixture.stop(bridge, socket);
+}
+
+#[test]
+fn a_patch_from_the_tools_arrives_as_an_update() {
+    let fixture = Fixture::new();
+    let bridge = fixture.start_bridge();
+    let (mut socket, ..) = fixture.connect();
+    let (document, element) = fixture.publish("Published");
+    update(&mut socket);
+    let patched = fixture.call(Operation::Patch(PatchRequest {
+        document_id: document,
+        expected_revision: 1,
+        elements: vec![ElementPatch {
+            id: element,
+            title: Some("Renamed".into()),
+            body: None,
+            kind: None,
+            source: None,
+        }],
+    }));
+    assert_eq!(patched["data"]["revision"], 2);
+    let (documents, _) = update(&mut socket);
+    assert_eq!((documents[0].id, documents[0].revision), (document, 2));
+    assert_eq!(documents[0].elements[&element].title, "Renamed");
+    assert_eq!(documents[0].elements[&element].body, "Body");
     fixture.stop(bridge, socket);
 }
 

@@ -18,8 +18,9 @@ the `skills/prism-workspace/SKILL.md` instructions. The skill directory and
 frontmatter name are `prism-workspace`: a skill named `prism` would claim
 `/prism:prism` and the CLI would then refuse the mod's `/prism` command. Prism
 tools refuse calls from subagents; only the main conversation publishes. The mod registers the tools
-`mcp__prism__publish`, `mcp__prism__inspect`, `mcp__prism__action`,
-`mcp__prism__questions` and `mcp__prism__answer` plus the `/prism` command, which
+`mcp__prism__publish`, `mcp__prism__patch`, `mcp__prism__inspect`,
+`mcp__prism__action`, `mcp__prism__questions` and `mcp__prism__answer` plus the
+`/prism` command, which
 reports the published documents and the Prism app connection without a model
 turn. Once a conversation is
 attached, the mod polls shared questions every second and appends each new one
