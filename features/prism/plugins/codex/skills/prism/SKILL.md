@@ -15,6 +15,14 @@ exception) or open another agent conversation.
   without publishing content.
 - Call `prism_inspect` before revising existing content; preserve stable IDs and
   use its current document revision when calling `prism_publish` or `prism_action`.
+  Skip the inspect when this conversation published or revised the document and
+  the last result gave its revision: `prism_publish`, `prism_patch`,
+  `prism_reorder` and `prism_action` each return the new `revision`. The user
+  can change the document in the Prism app (drop, accept, bookmark, close,
+  undo), which raises the revision; a call then fails with "revision conflict;
+  current revision is N". Then call `prism_inspect` (with `outline: true` when
+  titles and archived flags are enough) before retrying, never just retry with
+  N: the content changed.
 - When only some fields of existing elements change (for example retitling
   many items), call `prism_patch` instead of `prism_publish`: send the current
   document revision and each element's ID with only the changed fields; omitted
@@ -30,6 +38,11 @@ exception) or open another agent conversation.
 - Every element, relationship and group keeps the number of its first
   publication: what a publish adds goes after the last item and nothing
   existing moves, dropped items included, so the user's item numbers stay valid.
+- In a list, relationships and groups are numbered entries too: a group shows as
+  an extra entry after the elements and relationships published with it. Groups
+  exist to become lanes in diagrams, so publish a plain list (items the user
+  reads and refers to by number) without groups unless the user asked for
+  grouping.
 - Only `prism_reorder` moves elements: use it to sort or renumber a list's
   elements in the same document, no new document needed. The listed elements
   take the positions they hold now, in the given order. It changes the item
@@ -67,6 +80,10 @@ exception) or open another agent conversation.
 - Close or reopen a whole document with `prism_action` (`close` or `reopen`, no
   `ids`) only when asked; `prism_inspect` marks closed documents, and publishing
   to a closed document reopens it.
+- An `archive` of a group ID with `prism_action` drops only the group; its
+  members stay. To drop the members too, list their element IDs in the same
+  `archive` action. Archiving an element also archives the relationships that
+  start or end at it.
 - Retrieve questions only when the user explicitly asks, using `prism_questions`;
   "I asked from Prism", "I clicked Explain in Prism", and the app's
   "Use Prism request <id>" or "Explain Prism request <id>" prompts are explicit
