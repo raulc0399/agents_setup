@@ -8,9 +8,11 @@
 * Name concrete artifacts (file, symbol, path), not abstract nouns. First use of a domain term: anchor it to the thing on disk, e.g. specify what you mean by, for example, registry.
 * If asked "what is X", first state WHICH X in this context — there is usually more than one. Disambiguate before defining.
 * When specs, a file or ticket defines its own numbering, refer to those numbers only. Never number your own points in a way that collides with them.
+* Describe a problem as "Now: … / Fix: … / Where: …". "Now" is what happens in the software now.
+* Use only the project's own terms from code, UI and docs. Never invent synonyms or example names.
 * When you compare things or refer back to earlier statements, name each one and say what it applies to. Never a bare "the two statements", "the above", "different levels".
-* When a statement only holds within a limit, put the limit in the same sentence (e.g. "inside one item", "across the whole list").
-* When two of your statements can look contradictory, say which unit each is about and give one concrete example with numbers. This context is not filler; do not cut it for brevity.
+* When a statement only holds within a limit, put the limit in the same sentence.
+* When two of your statements can look contradictory, say which unit each is about and give one concrete example with numbers.
 
 ## Length limits (hard)
 * Default answer: ≤ 5 lines, except reviews (see Review completeness below). Per point: 1–2 lines. No sub-bullets unless asked.
