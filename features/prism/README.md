@@ -120,7 +120,8 @@ renumber a list, moves elements: the listed ones take the positions they hold, i
 the given order; relationships and groups never move. Documents stored before keep
 the numbering they showed.
 
-In the app, the list shows one card per item; the focused card expands with its
+In the app, the list shows one card per element and relationship (a group is a
+lane of the diagram and has none); the focused card expands with its
 text, its questions and the actions ask, accept and drop. **Ask** shares the focused
 item, or the text selected inside it, as a quoted reference, right away. With
 Claude Code, the native mod places it in the CLI prompt box within a second as

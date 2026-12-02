@@ -30,13 +30,13 @@ exception) or open another agent conversation.
   as `cursor` until null; retrieve individual records by their stable IDs.
 - Publish semantic content and relationships; the Prism UI owns local layout
   and selection. Never request private selections.
-- Every element, relationship and group keeps the number of its first
-  publication: what a publish adds goes after the last item and nothing
-  existing moves, dropped items included, so the user's item numbers stay valid.
-- In a list, relationships and groups are numbered entries too: a group shows as
-  an extra entry after the elements and relationships published with it. Groups
-  exist to become lanes in diagrams, so publish a plain list (items the user
-  reads and refers to by number) without groups unless the user asked for
+- Every element and relationship keeps the number of its first publication:
+  what a publish adds goes after the last item and nothing existing moves,
+  dropped items included, so the user's item numbers stay valid.
+- The list shows elements and relationships as numbered entries. Groups are not
+  shown in the list: they are the diagram's lanes, numbered after the items, and
+  a document with groups opens as a diagram. So publish a plain list (items the
+  user reads and refers to by number) without groups unless the user asked for
   grouping.
 - Only `mcp__prism__reorder` moves elements: use it to sort or renumber a
   list's elements in the same document, no new document needed. The listed

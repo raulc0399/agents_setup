@@ -802,7 +802,8 @@ fn publishing_never_renumbers_existing_records() {
     assert_eq!(stored.elements[&first].accepted_revision, Some(1));
     assert_eq!(stored.elements[&first].semantic_revision, 1);
 
-    // A new element in the middle of a request and a new link go after the last record.
+    // A new element in the middle of a request and a new link go after the last element or
+    // link; the group, which the list does not show, is numbered after them.
     let mut added = edit(&request, &result, 4);
     let new = element_input("New");
     added.elements.insert(1, new.clone());
@@ -810,7 +811,9 @@ fn publishing_never_renumbers_existing_records() {
     added.relationships.insert(0, new_link.clone());
     store.publish(workspace, &added).unwrap();
     let mut expected = published.clone();
-    expected.extend([new.id, new_link.id]);
+    let group = expected.pop().unwrap();
+    assert_eq!(group, request.groups[0].id);
+    expected.extend([new.id, new_link.id, group]);
     assert_eq!(numbered(&store, workspace, document), expected);
 }
 
@@ -839,8 +842,10 @@ fn a_new_element_after_an_archived_last_one_takes_a_new_position() {
     store.publish(workspace, &added).unwrap();
     let stored = store.document(workspace, document).unwrap();
     assert!(Some(stored.elements[&new.id].order) > archived);
+    // Numbered before the group all the same: groups come after every element and link.
     let mut expected = published;
-    expected.push(new.id);
+    assert_eq!(expected.pop(), Some(group));
+    expected.extend([new.id, group]);
     assert_eq!(stored.list_order(), expected);
 }
 
@@ -894,7 +899,9 @@ fn a_document_stored_before_positions_keeps_its_numbering_and_appends() {
     added.relationships = vec![link_input(new.id, request.elements[0].id)];
     added.groups.clear();
     store.publish(workspace, &added).unwrap();
-    today.extend([new.id, added.relationships[0].id]);
+    // What it adds follows the last link; the group stays after every element and link.
+    assert_eq!(today.pop(), Some(request.groups[0].id));
+    today.extend([new.id, added.relationships[0].id, request.groups[0].id]);
     assert_eq!(numbered(&store, workspace, document), today);
 }
 
@@ -2459,7 +2466,8 @@ fn a_reorder_of_some_elements_exchanges_only_the_positions_they_hold() {
     assert_eq!(after.relationships, before.relationships);
     assert_eq!(after.groups, before.groups);
 
-    // A later publish revising B and adding E keeps the positions and adds after the last record.
+    // A later publish revising B and adding E keeps the positions and adds after the last
+    // record; E is numbered before the group, which comes after every element and link.
     let new = element_input("E");
     let revised = ElementInput {
         id: b,
@@ -2475,8 +2483,10 @@ fn a_reorder_of_some_elements_exchanges_only_the_positions_they_hold() {
     store.publish(workspace, &added).unwrap();
     assert_eq!(
         numbered(&store, workspace, document),
-        vec![a, d, c, b, link, group, new.id]
+        vec![a, d, c, b, link, new.id, group]
     );
+    let after = store.document(workspace, document).unwrap();
+    assert!(Some(after.elements[&new.id].order) > after.groups[&group].order);
 }
 
 #[test]

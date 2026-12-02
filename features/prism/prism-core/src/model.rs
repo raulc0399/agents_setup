@@ -212,19 +212,26 @@ impl Document {
         Sequence::after(self.positions().into_values().max())
     }
 
-    /// Every record in the order the list numbers them from 1: by position, then elements
-    /// before relationships before groups, then by ID. The app's `ui/js/rows.js` agrees.
+    /// Every record in the order they are numbered from 1: elements and relationships by
+    /// position, then an element before a relationship, then by ID; the groups after all of
+    /// them, by position, then by ID. The list shows no groups (they are the diagram's
+    /// lanes), so its numbers have no gaps; a group's number follows the last item's and
+    /// moves when a publication adds one. The app's `ui/js/rows.js` agrees.
     pub fn list_order(&self) -> Vec<Id> {
         let positions = self.positions();
-        let mut records: Vec<(u64, u8, Id)> = self
+        let mut records: Vec<(bool, u64, u8, Id)> = self
             .elements
             .keys()
-            .map(|id| (positions[id], 0, *id))
-            .chain(self.relationships.keys().map(|id| (positions[id], 1, *id)))
-            .chain(self.groups.keys().map(|id| (positions[id], 2, *id)))
+            .map(|id| (false, positions[id], 0, *id))
+            .chain(
+                self.relationships
+                    .keys()
+                    .map(|id| (false, positions[id], 1, *id)),
+            )
+            .chain(self.groups.keys().map(|id| (true, positions[id], 2, *id)))
             .collect();
         records.sort();
-        records.into_iter().map(|(_, _, id)| id).collect()
+        records.into_iter().map(|(.., id)| id).collect()
     }
 }
 

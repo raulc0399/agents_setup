@@ -1019,9 +1019,10 @@ fn arrows_leaving_one_box_differ_while_a_color_is_free() {
 }
 
 /// The numbers the list shows (`rows` in app/ui/js/rows.js), written as it does: every record
-/// shown, archived ones included, by position, then elements before links before groups,
-/// then by ID as a string, numbered from 1. A link or group without a stored position gets
-/// one after the highest stored position, links before groups, each by ID as a string.
+/// shown, archived ones included, numbered from 1: elements and links by position, then an
+/// element before a link, then by ID as a string; the groups after all of them, by position,
+/// then by ID as a string. A link or group without a stored position gets one after the
+/// highest stored position, links before groups, each by ID as a string.
 fn list_numbers(document: &Document, visible: &BTreeSet<Id>) -> BTreeMap<Id, usize> {
     let stored = document
         .elements
@@ -1036,10 +1037,10 @@ fn list_numbers(document: &Document, visible: &BTreeSet<Id>) -> BTreeMap<Id, usi
         .chain(document.groups.values().filter_map(|item| item.order))
         .max();
     let mut next = stored.map_or(0, |highest| highest + 1);
-    let mut records: Vec<(u64, u8, String, Id)> = document
+    let mut records: Vec<(bool, u64, u8, String, Id)> = document
         .elements
         .values()
-        .map(|item| (item.order, 0, item.id.to_string(), item.id))
+        .map(|item| (false, item.order, 0, item.id.to_string(), item.id))
         .collect();
     let mut links: Vec<_> = document.relationships.values().collect();
     links.sort_by_key(|item| item.id.to_string());
@@ -1048,7 +1049,7 @@ fn list_numbers(document: &Document, visible: &BTreeSet<Id>) -> BTreeMap<Id, usi
             next += 1;
             next - 1
         });
-        records.push((position, 1, item.id.to_string(), item.id));
+        records.push((false, position, 1, item.id.to_string(), item.id));
     }
     let mut groups: Vec<_> = document.groups.values().collect();
     groups.sort_by_key(|item| item.id.to_string());
@@ -1057,12 +1058,12 @@ fn list_numbers(document: &Document, visible: &BTreeSet<Id>) -> BTreeMap<Id, usi
             next += 1;
             next - 1
         });
-        records.push((position, 2, item.id.to_string(), item.id));
+        records.push((true, position, 2, item.id.to_string(), item.id));
     }
     records.sort();
     records
         .into_iter()
-        .map(|(_, _, _, id)| id)
+        .map(|(.., id)| id)
         .filter(|id| visible.contains(id))
         .enumerate()
         .map(|(index, id)| (id, index + 1))
@@ -1185,6 +1186,72 @@ fn every_record_is_numbered_in_publication_order_as_the_list_numbers_it() {
     // Pills count the arrows in that order too, not by ID.
     assert!(svg.contains(r#"aria-label="Step 1, link 2, first: Step 1 to Step 2""#));
     assert!(svg.contains(r#"aria-label="Step 2, link 5, second: Step 2 to Step 3""#));
+}
+
+#[test]
+fn groups_are_numbered_after_every_element_and_relationship() {
+    // A first publication at positions 0 to 4: steps 1 and 2, a link, then two groups, the
+    // one with the higher ID first. A later one adds step 3 and a link at 5 and 6.
+    let (mut document, mut visible) = steps(3);
+    for (id, order) in [(1, 0), (2, 1), (3, 5)] {
+        document.elements.get_mut(&Id::from_u128(id)).unwrap().order = order;
+    }
+    for (id, from, to, label, order) in [(71, 1, 2, "first", 2), (72, 2, 3, "second", 6)] {
+        let (key, mut relationship) = link(id, from, to, label, false);
+        relationship.order = Some(order);
+        document.relationships.insert(key, relationship);
+        visible.insert(key);
+    }
+    for (id, members, order) in [(81, vec![1, 2], 3), (80, vec![3], 4)] {
+        let group = Group {
+            id: Id::from_u128(id),
+            title: format!("Lane {id}"),
+            members: members.into_iter().map(Id::from_u128).collect(),
+            order: Some(order),
+            created_revision: None,
+            semantic_revision: REVISION,
+            accepted_revision: None,
+            archived: false,
+        };
+        visible.insert(group.id);
+        document.groups.insert(group.id, group);
+    }
+
+    // Step 3 and its link, published after the groups, are numbered before them; the links
+    // keep their place among the steps and the groups their order among themselves.
+    assert_eq!(
+        document.list_order(),
+        [1, 2, 71, 3, 72, 81, 80].map(Id::from_u128).to_vec()
+    );
+    let listed = list_numbers(&document, &visible);
+    assert_eq!(
+        document
+            .list_order()
+            .iter()
+            .map(|id| listed[id])
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3, 4, 5, 6, 7]
+    );
+    // The diagram shows the same numbers, with its lanes and, as the list asks for the
+    // arrows' steps, without them.
+    let items: BTreeSet<Id> = visible
+        .iter()
+        .copied()
+        .filter(|id| !document.groups.contains_key(id))
+        .collect();
+    for shown in [&visible, &items] {
+        let svg = GraphLayout::new(&document, shown, Detail::Names).svg(None, &BTreeSet::new());
+        assert_eq!(
+            box_numbers_as_listed(&svg, &document, shown),
+            BTreeMap::from([
+                (Id::from_u128(1), 1),
+                (Id::from_u128(2), 2),
+                (Id::from_u128(3), 4)
+            ])
+        );
+        assert!(svg.contains(r#"aria-label="Step 1, link 3, first: Step 1 to Step 2""#));
+        assert!(svg.contains(r#"aria-label="Step 2, link 5, second: Step 2 to Step 3""#));
+    }
 }
 
 #[test]

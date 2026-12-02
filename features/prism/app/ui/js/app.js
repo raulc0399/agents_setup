@@ -3,7 +3,7 @@ import { MOD_KEY, h } from './dom.js';
 import { agentLabel, formatTime, projectName, shortConversation } from './format.js';
 import { ACCEPT_NOTE, BOOKMARK_NOTE, DROPPED_NOTE, ListView, bookmarkIcon } from './list.js';
 import { DetailPanel } from './panel.js';
-import { CODEX_AGENT, EXPLAIN_INTENT, EXPLAIN_TIMEOUT_MS, bookmarkCount, collapsed, documentsOf, explanationOf, hasDiagram, itemBookmarks, itemCount, itemIds, itemMark, nextExplainTimeout, quoteFound, rows as buildRows, sessionBookmarks } from './rows.js';
+import { CODEX_AGENT, EXPLAIN_INTENT, EXPLAIN_TIMEOUT_MS, bookmarkCount, collapsed, documentsOf, explanationOf, hasDiagram, itemBookmarks, itemIds, itemMark, listRows, nextExplainTimeout, quoteFound, rows as buildRows, sessionBookmarks } from './rows.js';
 
 /** View state is saved this long after the last change, not on every key press. */
 const VIEW_SAVE_DELAY_MS = 300;
@@ -162,7 +162,7 @@ class App {
     this.listViews = new Map();
     this.diagramViews = new Map();
     /**
-     * Per pane, `{key, steps}`: the arrows' step numbers for what it lists (`layoutKey`), from
+     * Per pane, `{key, steps}`: the arrows' step numbers for what it shows (`layoutKey`), from
      * prism-core; null while asked.
      */
     this.sized = new Map();
@@ -693,10 +693,10 @@ class App {
 
   /**
    * The list shows the arrows' step numbers without drawing the diagram: it asks for the
-   * sizes alone, once per thing listed.
+   * sizes alone, once per thing the diagram would draw.
    */
   requestSized(pane, current) {
-    const visible = current.rows.map((row) => row.id);
+    const visible = current.visible.map((row) => row.id);
     const wanted = layoutKey(current.document, visible);
     if (Object.keys(current.document.relationships).length === 0 || this.sized.get(pane)?.key === wanted) {
       return;
@@ -709,7 +709,7 @@ class App {
   /** Keeps and shows steps that arrived for what the pane lists now; those of what it listed before are dropped. */
   storeSized(pane, wanted, { steps }) {
     const current = this.current(pane);
-    if (!current || layoutKey(current.document, current.rows.map((row) => row.id)) !== wanted) {
+    if (!current || layoutKey(current.document, current.visible.map((row) => row.id)) !== wanted) {
       return;
     }
     const entry = this.sized.get(pane);
@@ -726,7 +726,12 @@ class App {
     return entry?.key === layoutKey(document, rows.map((row) => row.id)) && entry.steps !== null ? entry : null;
   }
 
-  /** The document, its visible rows, the focused and the selected rows of a pane; null before content. */
+  /**
+   * The document of a pane, the mode it shows it in (list, or diagram when it has something to
+   * draw), the visible rows that mode shows (`shownRows`), and the focused and the selected
+   * ones; `visible`: every visible row, groups too, as the diagram draws them and numbers the
+   * arrows' steps in either mode. Null before content.
+   */
   current(pane) {
     const content = this.contents.get(paneTab(pane));
     const documents = documentsOf(content, false);
@@ -735,28 +740,25 @@ class App {
     }
     const view = this.paneView(pane);
     const document = documents.find((candidate) => candidate.id === view.document) ?? documents[0];
-    const listed = buildRows(document, new Set(view.hidden), view.filter);
+    const mode = hasDiagram(document) ? (view.modes[document.id] ?? 'diagram') : 'list';
+    const visible = buildRows(document, new Set(view.hidden), view.filter);
     // A link drawn as an arrow also has the step number its pill shows, once prism-core gave it.
-    const steps = this.sizedFor(pane, document, listed)?.steps ?? {};
-    const rows = listed.map((row) => ({ ...row, step: steps[row.id] ?? null }));
+    const steps = this.sizedFor(pane, document, visible)?.steps ?? {};
+    const rows = shownRows(mode, visible).map((row) => ({ ...row, step: steps[row.id] ?? null }));
     let focusIndex = rows.findIndex((row) => row.id === view.focus);
     if (focusIndex === -1 && rows.length > 0) {
-      // The focused item left (hidden, filtered out): its neighbour takes over.
+      // The focused item left (hidden, filtered out, a group while the list is shown): its neighbour takes over.
       focusIndex = Math.min(this.focusIndex.get(pane) ?? 0, rows.length - 1);
     }
     this.focusIndex.set(pane, focusIndex);
-    // Only what is shown counts: a selected item hidden or filtered out takes no part.
+    // Only what is shown counts: a selected item hidden or filtered out, or a group while the list is shown, takes no part.
     const selected = new Set(view.selected);
-    return { content, documents, document, rows, focus: rows[focusIndex] ?? null, selected: rows.filter((row) => selected.has(row.id)) };
+    return { content, documents, document, mode, visible, rows, focus: rows[focusIndex] ?? null, selected: rows.filter((row) => selected.has(row.id)) };
   }
 
   /** What the pane's document shows: list, or diagram when it has something to draw. */
   mode(pane) {
-    const document = this.current(pane)?.document;
-    if (!document || !hasDiagram(document)) {
-      return 'list';
-    }
-    return this.paneView(pane).modes[document.id] ?? 'diagram';
+    return this.current(pane)?.mode ?? 'list';
   }
 
   /** V: the other view of the pane's document; a document with nothing to draw stays a list. */
@@ -963,7 +965,8 @@ class App {
       }
       this.showBody(slot, null);
       const hidden = view.hidden.length;
-      const total = itemCount(current.document);
+      // Everything the view would show with nothing hidden or filtered out.
+      const total = shownRows(mode, buildRows(current.document, new Set())).length;
       this.patch(slot.name, slot.body, ['no-rows', pane, current.document.id, total, hidden, filter], () => [
         total === 0
           ? empty('This document has no items', null)
@@ -1249,7 +1252,7 @@ class App {
   /** The view switch and export, the filter, then the counts with their actions. */
   paneControls(pane, current, view, mode) {
     const hidden = view.hidden.length;
-    // Selected items hidden or filtered out stay selected but take no part in actions.
+    // Selected items not shown (hidden, filtered out, a group while the list is shown) stay selected but take no part in actions.
     const filteredOut = view.selected.length - current.selected.length;
     const switchable = hasDiagram(current.document);
     const viewRow = switchable
@@ -1301,7 +1304,7 @@ class App {
           ? h('button', {
               class: 'button quiet selection',
               'data-control': 'clear-selection',
-              title: filteredOut > 0 ? 'Actions leave out selected items that are hidden or filtered out. Clear the selection (Esc)' : 'Clear the selection (Esc)',
+              title: filteredOut > 0 ? 'Actions leave out selected items that are not shown. Clear the selection (Esc)' : 'Clear the selection (Esc)',
               text: `${current.selected.length} selected${filteredOut > 0 ? ` (${filteredOut} not shown)` : ''} · clear`,
               onclick: () => this.clearSelection(pane),
             })
@@ -2355,9 +2358,9 @@ class App {
   /**
    * A bookmark chosen in the list: item `id` of the open document `documentId` in the active
    * pane, or in the other pane while that one shows the document; focused, in view and with
-   * the keyboard, in the list or the diagram. A hidden item is shown again, and a filter that
-   * leaves it out is cleared. A document reopened for it may not be here yet: the jump waits
-   * for its content.
+   * the keyboard, in the list or the diagram; a group, which only the diagram shows (as its
+   * lane), there. A hidden item is shown again, and a filter that leaves it out is cleared. A
+   * document reopened for it may not be here yet: the jump waits for its content.
    */
   jumpTo(key, documentId, id) {
     this.closeMenu();
@@ -2373,6 +2376,9 @@ class App {
     }
     if (this.current(pane)?.document.id !== documentId) {
       this.showDocument(pane, documentId);
+    }
+    if (document.groups[id] && this.mode(pane) === 'list') {
+      this.setMode(pane, 'diagram');
     }
     const hidden = this.view(key).hidden;
     if (hidden.includes(id)) {
@@ -2879,6 +2885,11 @@ function keepFor(kept, id, view) {
 /** The focus and selection kept for document `id`, or none. */
 function keptFor(kept, id) {
   return (id && kept[id]) || { focus: null, selected: [] };
+}
+
+/** What a view shows of a document's rows: the diagram all of them, the list those of elements and links (`listRows`). */
+function shownRows(mode, rows) {
+  return mode === 'list' ? listRows(rows) : rows;
 }
 
 /** “Title” for one item, “3 items” for several. */

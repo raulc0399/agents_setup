@@ -746,7 +746,8 @@ impl GraphLayout {
         };
         let shown: BTreeSet<Id> = elements.iter().map(|item| item.id).collect();
         // The list (`rows` in the app's `ui/js/rows.js`) numbers the visible records from 1 in
-        // `list_order`, dropped ones included; boxes and badges show the same number.
+        // `list_order`, dropped ones included and the groups, which it does not show, last;
+        // boxes and badges show the same number.
         let numbers: BTreeMap<Id, usize> = document
             .list_order()
             .into_iter()

@@ -1,9 +1,10 @@
 import { flowText } from './format.js';
 
 /**
- * What the list shows for a document: every element, link and group in the document's one
- * publication sequence, so a publication never renumbers it; hidden and filtered-out ones
- * left out. Archived (dropped) ones stay in their place, marked `dropped`.
+ * A document's records as rows: every element and link in the document's one publication
+ * sequence, so a publication never renumbers them, then the groups; hidden and filtered-out
+ * ones left out. Archived (dropped) ones stay in their place, marked `dropped`. The list
+ * shows the elements and links (`listRows`); the groups are the diagram's lanes.
  */
 
 export const KIND_LABELS = {
@@ -24,6 +25,9 @@ const DIRECTION_LABELS = {
 function byId(left, right) {
   return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
 }
+
+/** The kind of a group's row. */
+const GROUP_KIND = 'group';
 
 /** Record kinds in the order they sort at one position, as `Document::list_order` in prism-core. */
 const RANKS = { element: 0, link: 1, group: 2 };
@@ -93,7 +97,7 @@ function records(document) {
       const details = `Members:\n${item.members.map((id) => `- ${titleOf(id)}`).join('\n')}`;
       return {
         id: item.id,
-        kind: 'group',
+        kind: GROUP_KIND,
         title: item.title,
         excerpt: `${item.members.length} members`,
         body: details,
@@ -106,9 +110,9 @@ function records(document) {
         rank: RANKS.group,
       };
     });
-  return [...elements, ...links, ...groups].sort(
-    (left, right) => position.get(left.id) - position.get(right.id) || left.rank - right.rank || byId(left, right),
-  );
+  const inSequence = (left, right) => position.get(left.id) - position.get(right.id) || left.rank - right.rank || byId(left, right);
+  // Groups come after every element and link, as in `Document::list_order` in prism-core.
+  return [...[...elements, ...links].sort(inSequence), ...groups.sort(inSequence)];
 }
 
 /**
@@ -141,7 +145,8 @@ function latestChange(record, latest, hasOlderContent) {
 }
 
 /**
- * Visible rows, numbered from 1 in display order (the number an `ask` refers to).
+ * Visible rows, numbered from 1 in display order (the number an `ask` refers to); the groups
+ * come last, so the rows the list shows (`listRows`) are numbered without a gap.
  * `latestChange`: 'new', 'changed' or null, see `latestChange`.
  */
 export function rows(document, hidden, filter = '') {
@@ -162,9 +167,9 @@ export function rows(document, hidden, filter = '') {
     }));
 }
 
-/** Number of items a document has, dropped and hidden ones included. */
-export function itemCount(document) {
-  return records(document).length;
+/** Of `rows`, the ones the list shows: elements and links. A group is the diagram's lane and has no row in the list. */
+export function listRows(rows) {
+  return rows.filter((row) => row.kind !== GROUP_KIND);
 }
 
 /**

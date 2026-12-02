@@ -190,7 +190,20 @@ async function checks(backend) {
 
   expect(document.querySelectorAll('.tab').length === 3, 'three tabs in window w1');
   expect(focusedTitle() === 'Goal', `first card focused, got ${focusedTitle()}`);
-  expect(document.querySelectorAll('.card').length === 8, 'six elements, one link, one group');
+  expect(document.querySelectorAll('.card').length === 7, 'six elements and one link');
+  // The group is the diagram's lane: no card, no number between the items, and no stop for J, K, Home and End.
+  const cardNumbers = [...document.querySelectorAll('.card .number')].map((node) => node.textContent);
+  expect(!document.querySelector('.card.kind-group') && cardNumbers.join() === '1,2,3,4,5,6,7', `the list has no card for the group and numbers its cards without a gap: ${cardNumbers}`);
+  expect(document.querySelector('.pane-controls .info')?.textContent === '7 items · revision 3', `the counts leave the group out: ${document.querySelector('.pane-controls .info')?.textContent}`);
+  const walked = [];
+  for (const name of ['End', 'j', 'j', 'k', 'j', 'j', 'Home', 'k']) {
+    key(name);
+    await settle();
+    walked.push(`${focusedTitle()}|${document.querySelector('.detail-panel .panel-title')?.textContent}`);
+  }
+  const lastCard = 'arrangement uses sessions|arrangement uses sessions';
+  const beforeLast = 'List view|List view';
+  expect(JSON.stringify(walked) === JSON.stringify([lastCard, lastCard, lastCard, beforeLast, lastCard, lastCard, 'Goal|Goal', 'Goal|Goal']), `End and J stop at the last item, never on the group: ${JSON.stringify(walked)}`);
   const tabLabels = [...document.querySelectorAll('.tab .label')].map((label) => label.textContent);
   expect(tabLabels[0].includes('6f1c2a9e') && tabLabels[2].includes('b3e8d4f2'), `same-project tabs name their conversation: ${tabLabels}`);
   expect(!tabLabels[1].includes('019a2b7c'), 'a unique project needs no conversation ID');
@@ -254,7 +267,7 @@ async function checks(backend) {
   key('H');
   key('[');
   await settle();
-  expect(document.querySelectorAll('.card').length === 8, 'Shift+H shows hidden items again');
+  expect(document.querySelectorAll('.card').length === 7, 'Shift+H shows hidden items again');
 
   // A disconnected tab is read-only; the context menu moves a tab to a new window.
   key('Tab', { ctrlKey: true });
@@ -433,7 +446,18 @@ async function diagramChecks(backend, app) {
   expect(panel('.card-source') === 'device/src/capture.rs', 'the panel shows the source');
   click(shape('lane', group(2)));
   await settle();
-  expect(panel('.panel-tag').startsWith('Group') && panel('.panel-title') === 'Server staging', 'a lane focuses its group');
+  // The list has no row for a group: it is numbered after the last item (8 items, 7 links).
+  expect(!listNumbers.has(group(2)) && panel('.panel-tag') === 'Group17' && panel('.panel-title') === 'Server staging', `a lane focuses its group: ${panel('.panel-tag')}`);
+  expect(shape('lane', group(2)).classList.contains('focused') && panel('.panel-body').includes('Validate batch') && panel('.panel-body').includes('Review anomalies'), `the panel shows the focused lane's members: ${panel('.panel-body')}`);
+  // A lane is asked about as any item.
+  key('Enter');
+  await settle();
+  const laneAsk = backend.sent.at(-1);
+  expect(laneAsk?.command.type === 'ask' && JSON.stringify(laneAsk.command.selection.ids) === JSON.stringify([group(2)]), `Enter asks about the focused lane: ${JSON.stringify(laneAsk?.command)}`);
+  expect(laneAsk?.command.items.length === 1 && laneAsk.command.items[0].number === 17 && laneAsk.command.items[0].title === 'Server staging' && laneAsk.command.items[0].quote.includes('Review anomalies'), `the ask names the group and quotes its members: ${JSON.stringify(laneAsk?.command.items)}`);
+  backend.reply(laneAsk.key, laneAsk.id);
+  await settle();
+  expect(document.querySelector('.statusbar .message').textContent === 'Shared item 17 with the CLI prompt box.', `the lane's ask is confirmed: ${document.querySelector('.statusbar .message').textContent}`);
   click(shape('arrow', link(4)).querySelector('.prism-line'));
   await settle();
   expect(panel('.panel-title') === 'approve release', 'an arrow focuses its link');
@@ -1100,7 +1124,7 @@ async function actionChecks(backend, app) {
   expect(selectedCards().length === 0 && !document.querySelector('.pane-controls .selection'), 'Esc clears the selection');
   key('A');
   await settle();
-  expect(selectedCards().length === 8, 'Shift+A selects every item shown');
+  expect(selectedCards().length === 7 && app.view(KEYS.LIVE).selected.length === 7, `Shift+A selects every item shown, not the group: ${app.view(KEYS.LIVE).selected.length}`);
   key('Escape');
   await settle();
 
@@ -1209,8 +1233,9 @@ async function actionChecks(backend, app) {
   expect(!card(plan(2)).classList.contains('dropped') && !card(plan(2)).querySelector('.badge.dropped') && JSON.stringify(numbers()) === numbered, 'the restored item is unmarked, in its place');
 
   // A partial publish, as the bridge sends it: the link and the group stored without a
-  // position get the one they were shown at, one item is revised, an element and a link are
-  // added after the last record. No number changes; the new ones come last.
+  // position get the one they had, one item is revised, an element and a link are added
+  // after the last record. No number changes; the new ones follow the last item, with no
+  // number left out for the group published before them.
   const appended = 'a0000000-0000-4000-8000-000000000009';
   const appendedLink = 'b0000000-0000-4000-8000-000000000009';
   changed((document) => {
@@ -1224,11 +1249,20 @@ async function actionChecks(backend, app) {
   });
   await settle();
   const after = numbers();
-  const expectedAfter = [...JSON.parse(numbered), [appended, '9'], [appendedLink, '10']];
+  const expectedAfter = [...JSON.parse(numbered), [appended, '8'], [appendedLink, '9']];
   expect(JSON.stringify(after) === JSON.stringify(expectedAfter), `every number is stable after a partial publish: ${JSON.stringify(after)}`);
+  expect(after.every(([, number], index) => number === String(index + 1)) && !document.querySelector('.card.kind-group'), `the numbers have no gap for the group: ${after.map(([, number]) => number)}`);
   // The revised item is marked "changed", the ones it added "new".
   const latestBadge = (id) => card(id).querySelector('.badge.changed')?.textContent;
   expect(latestBadge(plan(3)) === 'changed' && latestBadge(appended) === 'new' && latestBadge(appendedLink) === 'new', `a partial publish marks what it revised and added: ${latestBadge(plan(3))}, ${latestBadge(appended)}, ${latestBadge(appendedLink)}`);
+  // A document with nothing but a group has nothing to list.
+  changed((document) => {
+    document.elements = {};
+    document.relationships = {};
+  });
+  await settle();
+  expect(document.querySelector('.empty h2')?.textContent === 'This document has no items' && !document.querySelector('.empty .button') && document.querySelector('.pane-controls .info').textContent === '0 items · revision 3', `only a group: an empty list, ${document.querySelector('.empty h2')?.textContent}, ${document.querySelector('.pane-controls .info').textContent}`);
+  expect(document.querySelector('.pane-controls .segmented'), 'and the switch to its diagram stays');
   backend.update(KEYS.LIVE, structuredClone(original));
   await settle();
   app.updateView(KEYS.LIVE, { selected: [plan(2), plan(4)], focus: plan(4) });
@@ -1286,7 +1320,7 @@ async function actionChecks(backend, app) {
   planOf(next).elements[plan(5)].archived = true;
   backend.update(KEYS.LIVE, next);
   await settle();
-  expect(card(plan(3))?.classList.contains('dropped') && card(plan(5))?.querySelector('.badge.dropped') && document.querySelectorAll('.card').length === 8, 'the dropped items stay in the list, marked');
+  expect(card(plan(3))?.classList.contains('dropped') && card(plan(5))?.querySelector('.badge.dropped') && document.querySelectorAll('.card').length === 7, 'the dropped items stay in the list, marked');
   const undo = async (error, expected) => {
     key('u');
     await settle();
@@ -1396,7 +1430,7 @@ async function actionChecks(backend, app) {
   filter.dispatchEvent(new Event('input'));
   await settle();
   const titles = () => [...document.querySelectorAll('.card .title')].map((node) => node.textContent);
-  expect(JSON.stringify(titles()) === JSON.stringify(['Listener, pairing file, session registry', 'arrangement uses sessions', 'Batch 4']), `the filter matches text case-insensitively: ${titles()}`);
+  expect(JSON.stringify(titles()) === JSON.stringify(['Listener, pairing file, session registry', 'arrangement uses sessions']), `the filter matches text case-insensitively: ${titles()}`);
   expect(document.activeElement === filter && filter.classList.contains('active'), 'the filter keeps the keyboard and shows it is active');
   filter.value = 'finding';
   filter.dispatchEvent(new Event('input'));
@@ -1406,9 +1440,14 @@ async function actionChecks(backend, app) {
   filter.dispatchEvent(new Event('input'));
   await settle();
   expect(document.querySelector('.empty h2')?.textContent === 'No items match “no such words”', 'an empty result says so');
+  // A filter only the group matches leaves the list empty: the group shows in the diagram.
+  filter.value = 'batch 4';
+  filter.dispatchEvent(new Event('input'));
+  await settle();
+  expect(document.querySelectorAll('.card').length === 0 && document.querySelector('.empty h2')?.textContent === 'No items match “batch 4”' && document.querySelector('.pane-controls .info').textContent.startsWith('0 items ·'), `a filter matching only the group: ${document.querySelector('.empty h2')?.textContent}, ${document.querySelector('.pane-controls .info').textContent}`);
   document.querySelector('.empty .button').click();
   await settle();
-  expect(document.querySelectorAll('.card').length === 8 && filter.value === '', 'Clear filter shows everything');
+  expect(document.querySelectorAll('.card').length === 7 && filter.value === '', 'Clear filter shows everything');
   expect(backend.sent.filter((sent) => sent.command.type !== 'ask' && sent.command.type !== 'action' && sent.command.type !== 'undo').length === 0, 'filtering sends nothing');
 
   // The diagram respects filter and hide; both persist in the tab's view state.
@@ -2106,18 +2145,41 @@ async function viewChecks(backend, app) {
   expect(await waitFor(() => !app.diagramViews.get(KEYS.LIVE).animating()), 'the zoom animation ends');
   const releaseCamera = () => backend.views[KEYS.LIVE]?.cameras?.[KEYS.RELEASE];
 
-  // V on the app plan: the list, saved for that document only.
+  // A lane focused and selected in the diagram has no card in the list: the last item takes
+  // the focus there, the selection counts the lane as not shown, and the diagram has both again.
   showDocument('App plan');
+  const batch = Object.keys(CONTENTS_FOR_TESTS[KEYS.LIVE].documents.find((candidate) => candidate.id === KEYS.PLAN).groups)[0];
+  const lane = () => svg()?.querySelector(`[data-kind="lane"][data-id="${batch}"]`);
+  await waitFor(() => lane());
+  const focusBefore = app.view(KEYS.LIVE).focus;
+  lane().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  await settle();
+  key(' ');
+  await settle();
+  const panelTitle = () => document.querySelector('.detail-panel .panel-title')?.textContent;
+  expect(lane().classList.contains('focused') && lane().classList.contains('selected') && panelTitle() === 'Batch 4', `the lane is focused and selected: ${panelTitle()}`);
+  key('v');
+  await settle();
+  const focusedCard = () => document.querySelector('.card.focused .title')?.textContent;
+  expect(document.querySelector('.cards') && !document.querySelector('.card.kind-group') && !document.querySelector('.card.selected'), 'the list has no card for the lane');
+  expect(focusedCard() === 'arrangement uses sessions' && panelTitle() === focusedCard(), `the last item takes the focus: ${focusedCard()}, ${panelTitle()}`);
+  expect(controls('.selection')?.textContent === '0 selected (1 not shown) · clear', `the selection counts the lane as not shown: ${controls('.selection')?.textContent}`);
+  key('v');
+  expect(await waitFor(() => lane()?.classList.contains('focused') && lane().classList.contains('selected')) && app.view(KEYS.LIVE).focus === batch && panelTitle() === 'Batch 4', `back in the diagram, the lane is focused and selected again: ${panelTitle()}`);
+  app.updateView(KEYS.LIVE, { focus: focusBefore, selected: [] });
+  await settle();
+
+  // V on the app plan: the list, saved for that document only.
   await waitFor(() => svg());
   key('v');
   await settle();
   expect(document.querySelector('.cards') && pressed() === 'List', 'V shows the app plan as a list');
-  expect(toolbarEmpty() && filter() && controls('.info')?.textContent === '8 items · revision 3' && controls('.segmented'), 'the list has the same controls in the pane');
+  expect(toolbarEmpty() && filter() && controls('.info')?.textContent === '7 items · revision 3' && controls('.segmented'), `the list has the same controls in the pane, and counts no group: ${controls('.info')?.textContent}`);
   expect(![...document.querySelectorAll('.pane-controls .button')].some((button) => button.textContent === 'Export SVG'), 'without the export');
   expect(document.querySelector('.detail-panel .panel-title')?.textContent === document.querySelector('.card.focused .title')?.textContent, 'the pane shows the focused card');
   expect(document.querySelector('.detail-panel .panel-body')?.textContent.length > 0 && !document.querySelector('.card.focused .panel-body, .card.focused .button'), 'with its text and actions; the card stays compact');
   await typeFilter('pairing');
-  expect(document.querySelectorAll('.card').length === 3, 'the filter works from the pane in the list');
+  expect(document.querySelectorAll('.card').length === 2, 'the filter works from the pane in the list');
   await typeFilter('');
   const modesSaved = (modes) => modes?.[KEYS.PLAN] === 'list' && modes[KEYS.RELEASE] === 'diagram' && Object.keys(modes).length === 2;
   expect(modesSaved((await saved())?.modes), `the choice is saved per document: ${JSON.stringify(backend.views[KEYS.LIVE]?.modes)}`);
@@ -2135,8 +2197,14 @@ async function viewChecks(backend, app) {
     item.archived = true;
   }
   backend.update(KEYS.LIVE, archived);
-  expect(await waitFor(() => document.querySelectorAll('.cards .card.dropped').length === 3), 'the dropped item, arrow and group stay in the list');
+  expect(await waitFor(() => document.querySelectorAll('.cards .card.dropped').length === 2), 'the dropped item and arrow stay in the list');
+  expect(document.querySelectorAll('.cards .card').length === 7 && !document.querySelector('.cards .card.kind-group'), 'the dropped group has no card either');
   expect(controls('.segmented'), 'and the view switch stays');
+  key('v');
+  expect(await waitFor(() => lane()?.classList.contains('prism-dropped')), 'the dropped group stays in the diagram, as a dropped lane');
+  key('v');
+  await settle();
+  expect(document.querySelectorAll('.cards .card.dropped').length === 2, 'and the list is back as it was');
   backend.update(KEYS.LIVE, revised);
   expect(await waitFor(() => document.querySelectorAll('.cards .card.dropped').length === 0 && controls('.segmented')), 'undone, nothing is marked');
 
@@ -2819,7 +2887,7 @@ async function splitChecks(backend, app) {
   expect(view().split.filter === 'review' && view().filter === '' && info() !== releaseItems, `the filter is the active pane's: ${view().split.filter}, ${info()}`);
   expect(filtered('right') && !filtered('left'), 'the filtered pane says so in its heading');
   const leftCards = slot('left').querySelectorAll('.card').length;
-  expect(leftCards === 8, `the left list is not filtered: ${leftCards}`);
+  expect(leftCards === 7, `the left list is not filtered: ${leftCards}`);
   filter.value = '';
   filter.dispatchEvent(new Event('input'));
   filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -3551,6 +3619,19 @@ async function bookmarkChecks(backend, app) {
   const exported = app.diagramViews.get(KEYS.LIVE).exportSvg();
   const leftIn = ['prism-bookmarked', 'data-bookmarked', ', bookmarked', 'data-explanation'].filter((text) => !exported || exported.includes(text));
   expect(leftIn.length === 0, `an export leaves them out: ${leftIn} ${exported?.match(/.{60}(prism-bookmarked|data-bookmarked|, bookmarked|data-explanation).{60}/)?.[0]}`);
+
+  // A bookmarked lane has no card in the list: its entry names the group, numbered after the
+  // items (8 items, 7 links), and the jump shows the document as the diagram, on the lane.
+  app.setMode(KEYS.LIVE, 'list');
+  await settle();
+  expect(document.querySelectorAll('.cards .card').length === 15 && !document.querySelector('.card.kind-group'), 'the release flow as a list, without its lanes');
+  key('B');
+  await settle();
+  const laneEntry = entries().find((entry) => entry.dataset.id === 'f3000000-0000-4000-8000-000000000002');
+  expect(laneEntry?.querySelector('.bookmark-item .number').textContent === '16' && laneEntry.querySelector('.bookmark-item .title').textContent === 'Device', `the list of bookmarks names the lane's group: ${laneEntry?.querySelector('.bookmark-item')?.textContent}`);
+  laneEntry?.querySelector('.bookmark-jump').click();
+  expect(await waitFor(() => stopFocused(RELEASE_IDS.group(1)) && shapeOf('lane', RELEASE_IDS.group(1)).classList.contains('focused')), `the jump focuses the lane in the diagram: ${document.activeElement?.dataset?.id}`);
+  expect(view().modes[KEYS.RELEASE] === 'diagram' && document.querySelector('.detail-panel .panel-title')?.textContent === 'Device', `and the panel shows its group: ${document.querySelector('.detail-panel .panel-title')?.textContent}`);
 
   // A jump still waiting for a reopened document ends with a tab switch.
   app.pendingJump = { key: KEYS.LIVE, documentId: KEYS.REVIEW, id: BOOKMARKS.finding.item };
