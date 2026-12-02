@@ -453,6 +453,17 @@ fn validate_ids(document: &Document, ids: &[Id]) -> Result<()> {
     Ok(())
 }
 
+/// Refuses `ids` unless they are bounded, distinct records of `document`, archived ones too.
+pub(crate) fn validate_records(document: &Document, ids: &[Id]) -> Result<()> {
+    validate_unique(ids)?;
+    for id in ids {
+        if active(document, id).is_none() {
+            return Err(Error::NotFound(format!("record {id}")));
+        }
+    }
+    Ok(())
+}
+
 fn validate_unique(ids: &[Id]) -> Result<()> {
     if ids.is_empty() || ids.len() > MAX_SELECTION {
         return Err(Error::Invalid(

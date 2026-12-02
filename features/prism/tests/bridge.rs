@@ -67,6 +67,7 @@ fn authentication_precedes_binding_and_retirement() {
         operation: Operation::Inspect(InspectParams {
             document_id: None,
             cursor: None,
+            ..Default::default()
         }),
     };
     assert!(authorize(&mut fixture.binding, &"x".repeat(64), &call).is_err());
@@ -162,10 +163,12 @@ fn operations_preserve_replay_and_expose_only_explicit_shares() {
         Operation::Inspect(InspectParams {
             document_id: None,
             cursor: None,
+            ..Default::default()
         }),
         Operation::Inspect(InspectParams {
             document_id: Some(document),
             cursor: None,
+            ..Default::default()
         }),
         Operation::Questions(QuestionParams {
             request_id: None,
@@ -272,7 +275,8 @@ fn operations_preserve_replay_and_expose_only_explicit_shares() {
             &other,
             Operation::Inspect(InspectParams {
                 document_id: Some(document),
-                cursor: None
+                cursor: None,
+                ..Default::default()
             })
         )
         .is_err()
@@ -295,6 +299,7 @@ fn protocol_and_generation_rejections_do_not_bind_a_conversation() {
             operation: Operation::Inspect(InspectParams {
                 document_id: None,
                 cursor: None,
+                ..Default::default()
             }),
         };
         assert!(authorize(&mut fixture.binding, &token, &call).is_err());
@@ -621,6 +626,7 @@ fn tools_close_and_reopen_documents_with_the_revision_check() {
         Operation::Inspect(InspectParams {
             document_id,
             cursor: None,
+            ..Default::default()
         })
     };
     let listed = apply_operation(&mut store, &fixture.binding, inspect(None)).unwrap();
@@ -675,6 +681,7 @@ fn the_patch_tool_changes_only_the_given_fields_at_the_expected_revision() {
         Operation::Inspect(InspectParams {
             document_id: Some(document),
             cursor: None,
+            ..Default::default()
         })
     };
     let before = apply_operation(&mut store, &fixture.binding, inspect()).unwrap();
@@ -744,6 +751,243 @@ fn the_patch_tool_changes_only_the_given_fields_at_the_expected_revision() {
 }
 
 #[test]
+fn inspect_read_options_outline_and_filter_one_document() {
+    use prism::bridge::apply_operation;
+    use prism::model::MAX_SELECTION;
+    use serde_json::{Value, json};
+    let mut fixture = Fixture::new();
+    fixture
+        .binding
+        .bind_conversation(&Uuid::new_v4().to_string())
+        .unwrap();
+    let mut store = prism::store::Store::open(":memory:").unwrap();
+    // Published against their ID order, so list order and ID order differ.
+    let [first, second, dropped] = [0x30, 0x20, 0x10].map(Uuid::from_u128);
+    let arrow = Uuid::from_u128(0x60);
+    let [lane, other_lane] = [0x50, 0x40].map(Uuid::from_u128);
+    let element = |id: Uuid, title: &str| json!({"id": id, "title": title, "body": "Body", "kind": "step", "source": "src/lib.rs"});
+    let publish = prism::mcp::operation(
+        "prism_publish",
+        json!({"request_id": Uuid::new_v4(), "document_id": null, "expected_revision": null, "title": "Flow", "lanes": "columns",
+            "elements": [element(first, "First"), element(second, "Second"), element(dropped, "Dropped")],
+            "relationships": [{"id": arrow, "from": first, "to": second, "label": "feeds", "direction": "directed"}],
+            "groups": [{"id": lane, "title": "Lane", "members": [first]}, {"id": other_lane, "title": "Other lane", "members": [second, dropped]}]}),
+    )
+    .unwrap();
+    let published = apply_operation(&mut store, &fixture.binding, publish).unwrap();
+    let document = Uuid::parse_str(published["document_id"].as_str().unwrap()).unwrap();
+    for (revision, action) in [
+        (1, json!({"action": "bookmark", "ids": [first]})),
+        (2, json!({"action": "archive", "ids": [dropped]})),
+    ] {
+        let action = prism::mcp::operation(
+            "prism_action",
+            json!({"document_id": document, "expected_revision": revision, "action": action}),
+        )
+        .unwrap();
+        apply_operation(&mut store, &fixture.binding, action).unwrap();
+    }
+    let workspace = store
+        .workspace(&fixture.binding.workspace_key().unwrap())
+        .unwrap();
+    let stored = store.document(workspace.id, document).unwrap();
+    let mut inspect = |arguments: Value| {
+        let operation = prism::mcp::operation("prism_inspect", arguments).unwrap();
+        apply_operation(&mut store, &fixture.binding, operation)
+    };
+    let header = || json!({"id": document, "title": "Flow", "revision": 3, "closed": false});
+    let with = |collections: Value| {
+        let mut view = header();
+        for (name, records) in collections.as_object().unwrap() {
+            view[name] = records.clone();
+        }
+        view
+    };
+
+    // Without read options the whole document comes back, exactly as before them.
+    let plain = inspect(json!({"document_id": document})).unwrap();
+    let mut whole = serde_json::to_value(&stored).unwrap();
+    whole["closed"] = json!(false);
+    assert_eq!(plain.to_string(), whole.to_string());
+    assert_eq!(plain["elements"][first.to_string()]["body"], "Body");
+    assert_eq!(plain["lanes"], "columns");
+    assert_eq!(plain["bookmarks"].as_object().unwrap().len(), 1);
+    assert_eq!(
+        inspect(json!({"document_id": document, "outline": false, "only": null, "ids": null}))
+            .unwrap(),
+        plain
+    );
+
+    // Outline: four fields per record, arrays in list order, the position as `order`.
+    let entry = |id: Uuid, text: Value, order: u64, archived: bool| {
+        let mut entry = json!({"id": id, "order": order, "archived": archived});
+        entry[if id == arrow { "label" } else { "title" }] = text;
+        entry
+    };
+    let outline = inspect(json!({"document_id": document, "outline": true})).unwrap();
+    assert_eq!(
+        outline,
+        with(json!({
+            "elements": [entry(first, json!("First"), 0, false), entry(second, json!("Second"), 1, false), entry(dropped, json!("Dropped"), 2, true)],
+            "relationships": [entry(arrow, json!("feeds"), 3, false)],
+            "groups": [entry(lane, json!("Lane"), 4, false), entry(other_lane, json!("Other lane"), 5, false)],
+        }))
+    );
+    let positions = stored.positions();
+    for collection in ["elements", "relationships", "groups"] {
+        for entry in outline[collection].as_array().unwrap() {
+            let id = Uuid::parse_str(entry["id"].as_str().unwrap()).unwrap();
+            assert_eq!(entry["order"], positions[&id], "{entry}");
+            assert_eq!(entry.as_object().unwrap().len(), 4, "{entry}");
+        }
+    }
+
+    // `only: "groups"` and `ids` leave whole records, by ID as in the plain call.
+    let whole_records = |collection: &str, ids: &[Uuid]| {
+        ids.iter()
+            .map(|id| (id.to_string(), plain[collection][id.to_string()].clone()))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    assert_eq!(
+        inspect(json!({"document_id": document, "only": "groups"})).unwrap(),
+        with(json!({"groups": plain["groups"]}))
+    );
+    assert_eq!(
+        inspect(json!({"document_id": document, "ids": [other_lane, arrow, dropped, first]}))
+            .unwrap(),
+        with(json!({
+            "elements": whole_records("elements", &[first, dropped]),
+            "relationships": whole_records("relationships", &[arrow]),
+            "groups": whole_records("groups", &[other_lane]),
+        }))
+    );
+    assert_eq!(
+        inspect(json!({"document_id": document, "ids": [dropped]})).unwrap()["elements"]
+            [dropped.to_string()]["archived"],
+        true
+    );
+
+    // The options combine; `only` with `ids` gives the groups among those IDs.
+    assert_eq!(
+        inspect(json!({"document_id": document, "outline": true, "only": "groups"})).unwrap(),
+        with(json!({"groups": outline["groups"]}))
+    );
+    assert_eq!(
+        inspect(json!({"document_id": document, "outline": true, "ids": [dropped, lane, first]}))
+            .unwrap(),
+        with(json!({
+            "elements": [outline["elements"][0], outline["elements"][2]],
+            "relationships": [],
+            "groups": [outline["groups"][0]],
+        }))
+    );
+    assert_eq!(
+        inspect(json!({"document_id": document, "only": "groups", "ids": [first, other_lane]}))
+            .unwrap(),
+        with(json!({"groups": whole_records("groups", &[other_lane])}))
+    );
+    assert_eq!(
+        inspect(json!({"document_id": document, "only": "groups", "ids": [first]})).unwrap(),
+        with(json!({"groups": {}}))
+    );
+    assert_eq!(
+        inspect(json!({"document_id": document, "outline": true, "only": "groups", "ids": [other_lane, first]}))
+            .unwrap(),
+        with(json!({"groups": [outline["groups"][1]]}))
+    );
+
+    // Refused: IDs that are no record of the document, twice the same, none or too many.
+    let unknown = Uuid::new_v4();
+    let too_many: Vec<Uuid> = (0..=MAX_SELECTION).map(|_| Uuid::new_v4()).collect();
+    for (ids, reason) in [
+        (
+            json!([first, unknown]),
+            format!("not found: record {unknown}"),
+        ),
+        (json!([document]), format!("not found: record {document}")),
+        (
+            json!([first, first]),
+            "invalid content: duplicate selection ID".into(),
+        ),
+        (
+            json!([]),
+            "invalid content: selection must contain bounded content IDs".into(),
+        ),
+        (
+            json!(too_many),
+            "invalid content: selection must contain bounded content IDs".into(),
+        ),
+    ] {
+        for only in [json!(null), json!("groups")] {
+            let refused =
+                inspect(json!({"document_id": document, "only": only, "ids": ids})).unwrap_err();
+            assert_eq!(refused.to_string(), reason);
+        }
+    }
+
+    // Refused without `document_id`; the summary listing stays as it is.
+    for option in [
+        json!({"outline": true}),
+        json!({"only": "groups"}),
+        json!({"ids": [first]}),
+        json!({"cursor": document, "outline": true}),
+    ] {
+        let refused = inspect(option.clone()).unwrap_err();
+        assert_eq!(
+            refused.to_string(),
+            "outline, only and ids are only valid with document_id",
+            "{option}"
+        );
+    }
+    let with_cursor =
+        inspect(json!({"document_id": document, "cursor": document, "outline": true})).unwrap_err();
+    assert_eq!(
+        with_cursor.to_string(),
+        "cursor is only valid when listing summaries"
+    );
+    assert_eq!(
+        inspect(json!({"outline": false, "only": null, "ids": null})).unwrap(),
+        json!({"documents": [{"id": document, "title": "Flow", "revision": 3, "closed": false, "bookmarks": 1}], "total": 1, "next_cursor": null})
+    );
+}
+
+#[test]
+fn inspect_read_options_travel_only_when_given() {
+    use prism::bridge::InspectOnly;
+    use serde_json::json;
+    let (document, record) = (Uuid::new_v4(), Uuid::new_v4());
+
+    // A call without them keeps the wire form a bridge from before them accepts.
+    let plain = Operation::Inspect(InspectParams {
+        document_id: Some(document),
+        cursor: None,
+        ..Default::default()
+    });
+    assert_eq!(
+        serde_json::to_value(plain).unwrap(),
+        json!({"method": "inspect", "params": {"document_id": document, "cursor": null}})
+    );
+    let with_options = Operation::Inspect(InspectParams {
+        document_id: Some(document),
+        cursor: None,
+        outline: true,
+        only: Some(InspectOnly::Groups),
+        ids: Some(vec![record]),
+    });
+    let wire = json!({"method": "inspect", "params": {"document_id": document, "cursor": null, "outline": true, "only": "groups", "ids": [record]}});
+    assert_eq!(serde_json::to_value(with_options).unwrap(), wire);
+
+    // The Claude mod's bridge call parses to the same operation.
+    let Operation::Inspect(from_the_mod) = serde_json::from_value(wire).unwrap() else {
+        panic!("inspect is the inspect operation");
+    };
+    assert_eq!(
+        (from_the_mod.outline, from_the_mod.only, from_the_mod.ids),
+        (true, Some(InspectOnly::Groups), Some(vec![record]))
+    );
+}
+
+#[test]
 fn the_publish_tool_sets_or_keeps_the_lane_orientation_and_inspect_returns_it() {
     use prism::bridge::apply_operation;
     use serde_json::json;
@@ -779,6 +1023,7 @@ fn the_publish_tool_sets_or_keeps_the_lane_orientation_and_inspect_returns_it() 
         Operation::Inspect(InspectParams {
             document_id: Some(document),
             cursor: None,
+            ..Default::default()
         })
     };
     let shown = apply_operation(&mut store, &fixture.binding, inspect()).unwrap();
@@ -854,6 +1099,7 @@ fn tools_bookmark_items_and_inspect_shows_the_bookmarks_by_document() {
         Operation::Inspect(InspectParams {
             document_id,
             cursor: None,
+            ..Default::default()
         })
     };
 

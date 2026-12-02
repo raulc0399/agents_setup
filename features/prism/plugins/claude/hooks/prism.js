@@ -19,7 +19,7 @@ const refusedSubmissions = new Set();
 const TOOL_FIELDS = {
   publish: ['request_id', 'document_id', 'expected_revision', 'title', 'elements', 'relationships', 'groups', 'lanes'],
   patch: ['document_id', 'expected_revision', 'elements'],
-  inspect: ['document_id', 'cursor'],
+  inspect: ['document_id', 'cursor', 'outline', 'only', 'ids'],
   action: ['document_id', 'expected_revision', 'action'],
   questions: ['request_id', 'cursor'],
   answer: ['request_id', 'text'],

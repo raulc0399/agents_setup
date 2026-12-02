@@ -1,13 +1,16 @@
 //! Authenticated, conversation-bound operations used by native CLI extensions.
-use crate::actions::{ContentAction, PatchRequest, PublishRequest};
+use crate::actions::{ContentAction, PatchRequest, PublishRequest, validate_records};
 use crate::adapters::{AgentAdapter, NativeEvent, claude::ClaudeAdapter};
 use crate::applink::{AppLink, LinkConfig};
-use crate::model::{AgentKind, DeliveryMode, DeliveryOutcome, Id, Intent, MAX_PAYLOAD_BYTES};
+use crate::model::{
+    AgentKind, DeliveryMode, DeliveryOutcome, Document, Id, Intent, MAX_PAYLOAD_BYTES,
+};
 use crate::session::{LiveBinding, read_binding, verify_binding, write_binding};
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -79,11 +82,27 @@ pub struct AnswerParams {
     pub text: String,
 }
 
-#[derive(Serialize, Deserialize)]
+/// The read options `outline`, `only` and `ids` are valid only with `document_id` (see
+/// `document_view`). Each is left out when not given, so a call without them keeps its wire
+/// form and an older bridge still accepts it.
+#[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct InspectParams {
     pub document_id: Option<Id>,
     pub cursor: Option<Id>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outline: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub only: Option<InspectOnly>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ids: Option<Vec<Id>>,
+}
+
+/// The one collection an inspect call with `only` returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InspectOnly {
+    Groups,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -202,14 +221,31 @@ pub fn apply_operation(
         Operation::Inspect(InspectParams {
             document_id: Some(id),
             cursor: None,
+            outline: false,
+            only: None,
+            ids: None,
         }) => {
             let mut document = serde_json::to_value(store.document(workspace.id, id)?)?;
             document["closed"] = json!(store.is_closed(workspace.id, id)?);
             Ok(document)
         }
         Operation::Inspect(InspectParams {
+            document_id: Some(id),
+            cursor: None,
+            outline,
+            only,
+            ids,
+        }) => {
+            let document = store.document(workspace.id, id)?;
+            let closed = store.is_closed(workspace.id, id)?;
+            document_view(&document, closed, outline, only, ids.as_deref())
+        }
+        Operation::Inspect(InspectParams {
             document_id: None,
             cursor,
+            outline: false,
+            only: None,
+            ids: None,
         }) => {
             let documents = store.documents(workspace.id)?;
             let closed = store.closed_documents(workspace.id)?;
@@ -284,6 +320,11 @@ pub fn apply_operation(
             }
             Ok(json!({"questions":summaries, "total":total, "next_cursor":next_cursor}))
         }
+        Operation::Inspect(InspectParams {
+            document_id: None, ..
+        }) => {
+            bail!("outline, only and ids are only valid with document_id")
+        }
         Operation::Inspect(_) | Operation::Questions(_) => {
             bail!("cursor is only valid when listing summaries")
         }
@@ -317,6 +358,63 @@ pub fn apply_operation(
         Operation::Status(_) => bail!("the app link status is not a content operation"),
         Operation::Lifecycle(_) => bail!("lifecycle events are not content operations"),
     }
+}
+
+/// What an inspect call with read options returns of `document`: always its `id`, `title`,
+/// `revision` and `closed` flag, never its `lanes` or `bookmarks`, and of the collections
+/// `only` leaves the records `ids` names. With `outline` a record is reduced to its `id`,
+/// `title` (a relationship's `label`), `order` (its position from `Document::positions`) and
+/// `archived` flag, and each collection is an array in list order instead of a map by ID.
+fn document_view(
+    document: &Document,
+    closed: bool,
+    outline: bool,
+    only: Option<InspectOnly>,
+    ids: Option<&[Id]>,
+) -> Result<Value> {
+    if let Some(ids) = ids {
+        validate_records(document, ids)?;
+    }
+    let ids: Option<BTreeSet<&Id>> = ids.map(|ids| ids.iter().collect());
+    let listed = |id: &Id| ids.as_ref().is_none_or(|ids| ids.contains(id));
+
+    let elements = document.elements.iter().filter(|(id, _)| listed(id));
+    let relationships = document.relationships.iter().filter(|(id, _)| listed(id));
+    let groups = document.groups.iter().filter(|(id, _)| listed(id));
+    let (elements, relationships, groups) = if outline {
+        let positions = document.positions();
+        let entry = |id: Id, text_key: &str, text: &str, archived: bool| {
+            let order = positions[&id];
+            let entry = json!({"id": id, text_key: text, "order": order, "archived": archived});
+            (order, id, entry)
+        };
+        (
+            in_list_order(elements.map(|(_, e)| entry(e.id, "title", &e.title, e.archived))),
+            in_list_order(relationships.map(|(_, r)| entry(r.id, "label", &r.label, r.archived))),
+            in_list_order(groups.map(|(_, g)| entry(g.id, "title", &g.title, g.archived))),
+        )
+    } else {
+        (by_id(elements)?, by_id(relationships)?, by_id(groups)?)
+    };
+
+    let mut view = json!({"id": document.id, "title": document.title, "revision": document.revision, "closed": closed, "groups": groups});
+    if only.is_none() {
+        view["elements"] = elements;
+        view["relationships"] = relationships;
+    }
+    Ok(view)
+}
+
+/// Outline entries as a JSON array in list order: by position, then by ID.
+fn in_list_order(entries: impl Iterator<Item = (u64, Id, Value)>) -> Value {
+    let mut entries: Vec<_> = entries.collect();
+    entries.sort_by_key(|(position, id, _)| (*position, *id));
+    entries.into_iter().map(|(.., entry)| entry).collect()
+}
+
+/// Whole records as a JSON object keyed by ID, as an inspect call without read options has them.
+fn by_id<'a, T: Serialize + 'a>(records: impl Iterator<Item = (&'a Id, &'a T)>) -> Result<Value> {
+    Ok(serde_json::to_value(records.collect::<BTreeMap<_, _>>())?)
 }
 
 pub struct BridgeClient {
@@ -1142,6 +1240,7 @@ mod tests {
             operation: Operation::Inspect(InspectParams {
                 document_id: None,
                 cursor: None,
+                ..Default::default()
             }),
         };
         assert!(
@@ -1231,6 +1330,51 @@ mod tests {
         assert!(!stored.retired);
         assert_eq!(stored.generation, 1);
         assert!(stored.conversation.is_none());
+    }
+
+    #[test]
+    fn outline_gives_records_stored_without_an_order_their_list_position() {
+        // The relationship stored without an order has the lower ID, yet lists after the other.
+        let [element, late_arrow, early_arrow, lane] = [4, 2, 3, 1].map(Id::from_u128);
+        let revisions =
+            json!({"semantic_revision": 1, "accepted_revision": null, "archived": false});
+        let record = |fields: Value| {
+            let mut record = revisions.clone();
+            record
+                .as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            record
+        };
+        let arrow = |id: Id| json!({"id": id, "from": element, "to": element, "label": "loops", "direction": "directed"});
+        let mut ordered_arrow = arrow(early_arrow);
+        ordered_arrow["order"] = json!(5);
+        let (element_key, late_key, early_key, lane_key) = (
+            element.to_string(),
+            late_arrow.to_string(),
+            early_arrow.to_string(),
+            lane.to_string(),
+        );
+        let document: Document = serde_json::from_value(json!({
+            "id": Id::new_v4(), "title": "Stored", "revision": 1,
+            "elements": {element_key: record(json!({"id": element, "title": "Node", "body": "Body", "kind": "text", "source": null, "order": 0}))},
+            "relationships": {late_key: record(arrow(late_arrow)), early_key: record(ordered_arrow)},
+            "groups": {lane_key: record(json!({"id": lane, "title": "Lane", "members": [element]}))},
+        }))
+        .unwrap();
+
+        let outline = document_view(&document, false, true, None, None).unwrap();
+        let entry = |id: Id, order: u64| json!({"id": id, "label": "loops", "order": order, "archived": false});
+        assert_eq!(
+            outline["relationships"],
+            json!([entry(early_arrow, 5), entry(late_arrow, 6)])
+        );
+        assert_eq!(
+            outline["groups"],
+            json!([{"id": lane, "title": "Lane", "order": 7, "archived": false}])
+        );
+        let positions = document.positions();
+        assert_eq!((positions[&late_arrow], positions[&lane]), (6, 7));
     }
 
     #[test]

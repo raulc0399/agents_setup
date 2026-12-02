@@ -184,6 +184,79 @@ fn patch_takes_the_revision_and_partial_elements_without_identity_arguments() {
 }
 
 #[test]
+fn inspect_takes_the_read_options_without_identity_arguments() {
+    use prism::bridge::{InspectOnly, Operation};
+    let tools = tools();
+    let inspect = tools["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "prism_inspect")
+        .unwrap();
+    let schema = &inspect["inputSchema"];
+    assert_eq!(schema["required"], json!([]));
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(schema["properties"]["outline"], json!({"type": "boolean"}));
+    assert_eq!(
+        schema["properties"]["only"]["anyOf"],
+        json!([{"enum": ["groups"]}, {"type": "null"}])
+    );
+    let ids = &schema["properties"]["ids"]["anyOf"][0];
+    assert_eq!(
+        (&ids["minItems"], &ids["maxItems"], &ids["uniqueItems"]),
+        (&json!(1), &json!(prism::model::MAX_SELECTION), &json!(true))
+    );
+
+    let document = Uuid::new_v4();
+    let record = Uuid::new_v4();
+    let params = |arguments: Value| {
+        let Operation::Inspect(params) = operation("prism_inspect", arguments).unwrap() else {
+            panic!("prism_inspect is the inspect operation");
+        };
+        params
+    };
+    let given = params(
+        json!({"document_id": document, "outline": true, "only": "groups", "ids": [record]}),
+    );
+    assert_eq!(
+        (given.document_id, given.cursor, given.outline),
+        (Some(document), None, true)
+    );
+    assert_eq!(
+        (given.only, given.ids),
+        (Some(InspectOnly::Groups), Some(vec![record]))
+    );
+    // Omitted and null both mean not given.
+    for arguments in [
+        json!({"document_id": document}),
+        json!({"document_id": document, "outline": false, "only": null, "ids": null}),
+    ] {
+        let plain = params(arguments);
+        assert_eq!((plain.outline, plain.only, plain.ids), (false, None, None));
+    }
+
+    for (key, value) in [
+        ("thread_id", json!(Uuid::new_v4())),
+        ("binding", json!("/tmp/binding.json")),
+        ("expected_revision", json!(1)),
+        ("unexpected", json!(true)),
+        ("outline", json!(null)),
+        ("outline", json!("true")),
+        ("only", json!("elements")),
+        ("only", json!(["groups"])),
+        ("ids", json!(record)),
+        ("ids", json!(["not-a-uuid"])),
+    ] {
+        let mut arguments = json!({"document_id": document});
+        arguments[key] = value.clone();
+        assert!(
+            operation("prism_inspect", arguments).is_err(),
+            "{key}: {value}"
+        );
+    }
+}
+
+#[test]
 fn missing_native_thread_cannot_attach() {
     for name in ["prism_inspect", "prism_status"] {
         let result = handle(&json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":name,"arguments":{}}})).unwrap();

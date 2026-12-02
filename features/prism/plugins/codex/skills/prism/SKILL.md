@@ -19,6 +19,10 @@ exception) or open another agent conversation.
   many items), call `prism_patch` instead of `prism_publish`: send the current
   document revision and each element's ID with only the changed fields; omitted
   fields stay and `source: null` clears the source.
+- To read a list before a small edit, call `prism_inspect` with
+  `outline: true` instead of reading the whole document: it returns each
+  record's ID, title, order and archived flag without bodies. Use `ids` or
+  `only: "groups"` to fetch just the records needed in full.
 - When listing documents or shared questions, repeat with returned `next_cursor`
   as `cursor` until null; retrieve individual records by their stable IDs.
 - Publish semantic content and relationships; the Prism UI owns local layout

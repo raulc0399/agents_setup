@@ -242,7 +242,7 @@
   },
   {
     "name": "inspect",
-    "description": "Inspect published Prism content in this exact Claude conversation. Omit document_id to list at most 100 document summaries, each with its closed flag and its number of bookmarks; repeat with returned next_cursor until null. A document's bookmarks are the user's marks for things to come back to, each with the item ID and the quote when the user marked selected text; read them when the user refers to the bookmarked items. Private view state such as selections, hidden items and filters is never returned.",
+    "description": "Inspect published Prism content in this exact Claude conversation. Omit document_id to list at most 100 document summaries, each with its closed flag and its number of bookmarks; repeat with returned next_cursor until null. With document_id, outline: true returns each record's id, title (a relationship's label), order and archived flag without bodies, as arrays in list order; only: \"groups\" returns only the groups; ids returns only the listed records. The document's id, title, revision and closed flag always come back; its lanes and bookmarks only without these three options. A document's bookmarks are the user's marks for things to come back to, each with the item ID and the quote when the user marked selected text; read them when the user refers to the bookmarked items. Private view state such as selections, hidden items and filters is never returned.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -262,6 +262,38 @@
             {
               "type": "string",
               "format": "uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outline": {
+          "type": "boolean"
+        },
+        "only": {
+          "anyOf": [
+            {
+              "enum": [
+                "groups"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ids": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "minItems": 1,
+              "maxItems": 6500,
+              "uniqueItems": true
             },
             {
               "type": "null"

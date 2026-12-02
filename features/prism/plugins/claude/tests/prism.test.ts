@@ -2,7 +2,8 @@
 // ordinary ask fills the prompt box, an explain request is submitted as a prompt of its own and
 // falls back to the prompt box when the submission is refused or fails. The bridge is faked
 // behind `$.process.run`, `$.fs.read` and `$.http.fetch`; the poll runs on a mocked clock.
-// The last test is a tool call instead: what a `mcp__prism__patch` call sends to the bridge.
+// The last two tests are tool calls instead: what a `mcp__prism__patch` and a
+// `mcp__prism__inspect` call send to the bridge.
 import { expect, mock, test } from 'claude-code/testing'
 
 const SESSION = '6f1c2a9e-3b7d-4e51-9a0c-2d4e8f6b1a37'
@@ -153,4 +154,15 @@ test('a patch tool call reaches the bridge as `patch` with only the schema field
   // Identity and publish fields are not in the patch schema, so they never travel.
   await $.tool.call({ tool: 'mcp__prism__patch', document_id, expected_revision: 3, elements, thread_id: SESSION, request_id: document_id, title: 'Document' })
   expect(bridge.calls.at(-1)).toEqual({ method: 'patch', params: { document_id, expected_revision: 3, elements } })
+})
+
+test('an inspect tool call reaches the bridge as `inspect` with its read options', async ($, on) => {
+  const bridge = fakeBridge(on, [])
+  await attach($)
+  const document_id = '019a4e20-0000-7000-8000-000000000020'
+  const ids = ['019a4e20-0000-7000-8000-000000000021', '019a4e20-0000-7000-8000-000000000022']
+
+  // Identity and publish fields are not in the inspect schema, so they never travel.
+  await $.tool.call({ tool: 'mcp__prism__inspect', document_id, outline: true, only: 'groups', ids, thread_id: SESSION, title: 'Document' })
+  expect(bridge.calls.at(-1)).toEqual({ method: 'inspect', params: { document_id, outline: true, only: 'groups', ids } })
 })
